@@ -1,6 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { watchReadLoops } from "../read-loop.js"
+import { shellReadPaths } from "../shell-read.js"
 import plugin from "../tui.js"
 
 function fixture(observe = watchReadLoops()) {
@@ -11,7 +12,7 @@ function fixture(observe = watchReadLoops()) {
     emit("session.tool.input.started", { ...fields, name })
     emit("session.tool.called", { ...fields, input })
     emit(options.failed ? "session.tool.failed" : "session.tool.success", {
-      ...fields, content: [{ type: "text", text: options.output ?? `Read file ${input.path}` }],
+      ...fields, content: [{ type: "text", text: options.output ?? `Read file ${input.path}` }], metadata: options.metadata,
     })
   }
   const compact = (sessionID = "a", reason = "auto") => emit("session.compaction.ended", { sessionID, reason })
@@ -76,6 +77,42 @@ test("normalizes Windows drive paths across casing and separator changes", () =>
   cycle(["C:\\Project\\a.js", "C:\\Project\\b.js"])
   cycle(["c:/project/a.js", "c:/project/b.js"])
   assert.equal(cycle(["C:/Project/./a.js", "c:\\project\\b.js"])?.files, 2)
+})
+
+test("correlates equivalent native and literal shell reads across cycles", () => {
+  const { cycle, tool, compact } = fixture()
+  const metadata = { status: "completed", exit: 0 }
+  const files = ["C:\\Project\\a.js", "C:\\Project\\b file.js"]
+  assert.equal(cycle(files), undefined)
+  tool("shell", { command: "cat a.js 'b file.js'", workdir: "c:/project" }, { metadata })
+  assert.equal(compact(), undefined)
+  tool("shell", { command: "Get-Content -LiteralPath 'C:/Project/a.js'" }, { metadata })
+  tool("shell", { command: "Get-Content -LiteralPath 'C:/Project/b file.js'" }, { metadata })
+  assert.deepEqual(compact(), { sessionID: "a", files: 2, cycles: 3 })
+})
+
+test("recognizes literal shell paths and excludes commands with additional operations", () => {
+  assert.deepEqual(shellReadPaths({ command: "cat ./a.js 'src/b file.js'" }), ["./a.js", "src/b file.js"])
+  assert.deepEqual(shellReadPaths({ command: 'Get-Content -LiteralPath "C:\\Project\\a file.js"' }), ["C:\\Project\\a file.js"])
+  for (const command of [
+    "cat -n a.js", "cat *.js", "cat a.js | head", "cat a.js > out.txt", "cat a.js && npm test",
+    "Get-Content -Path a.js", "Get-Content -LiteralPath a.js -TotalCount 5", "cat '$name'",
+    "cat 'a'file.js", "cat first.js\ncat second.js",
+  ]) {
+    assert.deepEqual(shellReadPaths({ command }), [], command)
+  }
+})
+
+test("failed and detached shell commands do not count as reads", () => {
+  const { tool, compact } = fixture()
+  for (let cycle = 0; cycle < 4; cycle++) {
+    tool("shell", { command: "cat a.js b.js" }, { metadata: { status: "completed", exit: 1 } })
+    tool("shell", { command: "cat a.js b.js" }, { metadata: { status: "running", exit: 0 } })
+    tool("shell", { command: "cat a.js b.js", background: true }, { metadata: { status: "completed", exit: 0 } })
+    tool("shell", { command: 7 }, { failed: true })
+    tool("shell", { command: "cat a.js b.js", workdir: 7 }, { failed: true })
+    assert.equal(compact(), undefined)
+  }
 })
 
 test("the TUI entrypoint shows a warning and cleans up its subscription", () => {

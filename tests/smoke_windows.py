@@ -5,7 +5,6 @@ from http.server import ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -53,19 +52,16 @@ def wait_for(condition, process, description, timeout=20):
         raise RuntimeError(f"OpenCode TUI did not {description}")
 
 
-def run(binary, window, output):
+def run(binary, window, output, package_dir, mode):
     with TemporaryDirectory(prefix="loop-watch-tui-") as tmp:
         scratch = Path(tmp)
         project = scratch / "project"
         project.mkdir()
         for name in FIXTURES:
             (project / name).write_text(f"{name} local test fixture data\n" * 400, encoding="utf-8")
-        plugin = project / ".opencode" / "plugins" / PLUGIN.name
-        plugin.mkdir(parents=True)
-        for name in ("package.json", "read-loop.js", "tui.js"):
-            shutil.copyfile(PLUGIN / name, plugin / name)
+        subprocess.run(["node", str(package_dir / "install.js"), "--project", str(project)], check=True, capture_output=True)
 
-        provider = ScriptedProvider(project)
+        provider = ScriptedProvider(project, mode)
         with ThreadingHTTPServer(("127.0.0.1", 0), handler_for(provider)) as server:
             Thread(target=server.serve_forever, daemon=True).start()
             names = {
@@ -77,7 +73,7 @@ def run(binary, window, output):
                 directory = scratch / kind.lower()
                 directory.mkdir()
                 env[f"XDG_{kind}_HOME"] = str(directory)
-            cfg = configuration(server, window, False)
+            cfg = configuration(server, window, mode)
             cfg["model"] = f"fixture/{MODEL}"
             cfg["plugins"] = ["-opencode.provider.azure"]
             env.update(
@@ -108,7 +104,7 @@ def run(binary, window, output):
                 verified = result.is_file() and result.read_text(encoding="utf-8") == RESULT
                 reads, compactions = session_counts(scratch)
                 warning = saw_warning(list(frames))
-                summary = {"window": window, "reads": reads, "compactions": compactions, "wrote": verified, "warned": warning}
+                summary = {"mode": mode, "window": window, "reads": reads, "compactions": compactions, "wrote": verified, "warned": warning}
                 expected = (9, 3, False, True) if narrow else (3, 0, True, False)
                 if (reads, compactions, verified, warning) != expected:
                     raise AssertionError(summary)
@@ -122,20 +118,24 @@ def run(binary, window, output):
                 reader.join(timeout=2)
                 process.close(force=True)
                 server.shutdown()
-                (output / f"{window}.terminal.txt").write_text(terminal(), encoding="utf-8")
-                (output / f"{window}.frames.json").write_text(json.dumps(frames), encoding="utf-8")
-                (output / f"{window}.events.json").write_text(json.dumps(provider.events, indent=2), encoding="utf-8")
+                prefix = f"{mode}-{window}"
+                (output / f"{prefix}.terminal.txt").write_text(terminal(), encoding="utf-8")
+                (output / f"{prefix}.frames.json").write_text(json.dumps(frames), encoding="utf-8")
+                (output / f"{prefix}.events.json").write_text(json.dumps(provider.events, indent=2), encoding="utf-8")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("opencode", type=Path)
     parser.add_argument("--output", type=Path, default=Path("results"))
+    parser.add_argument("--package-dir", type=Path, default=PLUGIN, help="Source checkout or extracted npm package")
+    parser.add_argument("--modes", nargs="+", choices=["builtin", "shell", "mixed"], default=["builtin", "shell", "mixed"])
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     executable = args.opencode.resolve(strict=True)
     version = subprocess.check_output([str(executable), "--version"], text=True).strip()
-    cases = [run(executable, window, args.output) for window in (65536, 98304)]
+    package_dir = args.package_dir.resolve(strict=True)
+    cases = [run(executable, window, args.output, package_dir, mode) for mode in args.modes for window in (65536, 98304)]
     report = json.dumps({"version": version, "runs": cases}, indent=2)
     (args.output / "smoke-results.json").write_text(report + "\n", encoding="utf-8")
     print(report)

@@ -19,8 +19,9 @@ SUMMARY = (
 
 
 class ScriptedProvider:
-    def __init__(self, project):
+    def __init__(self, project, mode):
         self.project = project
+        self.mode = mode
         self.events = []
         self.next_file = 0
         self.summaries = 0
@@ -52,6 +53,9 @@ class ScriptedProvider:
             self.next_file += 1
             used = (8500, 26000, 53000)[self.next_file - 1]
             self.events.append({"kind": "read", "file": name, "reported_input_tokens": used})
+            if self.mode == "shell" or (self.mode == "mixed" and self.cycles == 1):
+                command = f"cat '{name}'" if name == "alpha.txt" else f"Get-Content -LiteralPath '{name}'"
+                return self.tool("shell", {"command": command, "workdir": str(self.project)}), "tool_calls", used
             return self.tool("read", {"path": str(self.project / name)}), "tool_calls", used
         if not self.wrote:
             self.wrote = True
@@ -98,7 +102,7 @@ def handler_for(provider):
     return Handler
 
 
-def configuration(server, window, foreground_only):
+def configuration(server, window, mode):
     config = {
         "providers": {
             "fixture": {
@@ -116,8 +120,9 @@ def configuration(server, window, foreground_only):
             {"action": "edit", "resource": "*", "effect": "allow"},
         ],
     }
-    if foreground_only:
-        config["compaction"] = {"background": False}
+    if mode != "builtin":
+        config["shell"] = "pwsh"
+        config["permissions"].append({"action": "shell", "resource": "*", "effect": "allow"})
     return config
 
 
@@ -127,7 +132,9 @@ def session_counts(scratch):
             if db.execute("select 1 from sqlite_master where name = 'session_message'").fetchone():
                 rows = db.execute("select data from session_message where type = 'compaction'").fetchall()
                 compactions = sum(json.loads(row[0]).get("status") == "completed" for row in rows)
-                parts = (json.loads(data) for (data,) in db.execute("select data from session_part where type = 'tool'"))
-                reads = sum(part["name"] == "read" and part["state"]["status"] == "completed" for part in parts)
+                parts = [json.loads(data) for (data,) in db.execute("select data from session_part where type = 'tool'")]
+                completed = [part for part in parts if part["state"]["status"] == "completed"]
+                reads = sum(part["name"] == "read" for part in completed)
+                reads += sum(part["name"] == "shell" and part["state"].get("metadata", {}).get("exit") == 0 for part in completed)
                 return reads, compactions
     raise RuntimeError("OpenCode session database was missing")
