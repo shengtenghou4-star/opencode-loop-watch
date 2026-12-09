@@ -6,9 +6,15 @@ See where a coding agent loses progress. Loop Watch now watches Codex and OpenCo
 
 This [example report](demo/run-report.html) came from a real OpenCode headless session driven by a scripted model provider.
 
-## Run diagnostics from this checkout
+## Run diagnostics
 
-Stream official JSONL events to Loop Watch. Warnings appear while the agent runs. The report gives each finding's source line for replay.
+Download [`opencode-loop-watch-0.3.0-beta.1.tgz`](https://github.com/shengtenghou4-star/opencode-loop-watch/releases/download/v0.3.0-beta.1/opencode-loop-watch-0.3.0-beta.1.tgz) from the [v0.3.0 Beta release](https://github.com/shengtenghou4-star/opencode-loop-watch/releases/tag/v0.3.0-beta.1).
+
+```sh
+npm exec --offline --yes --package="/path/to/opencode-loop-watch-0.3.0-beta.1.tgz" -- loop-watch --agent opencode run.jsonl
+```
+
+From a source checkout, stream official JSONL events to Loop Watch. Warnings appear while the agent runs. The report gives each finding's source line for replay.
 
 ```sh
 codex exec --json "your task" | node /path/to/loop-watch/run-watch.js --agent codex
@@ -44,10 +50,10 @@ Tested with the OpenCode **2.4.6 terminal UI** on Windows. Run one of these comm
 
 ### Downloaded package
 
-Download [`opencode-loop-watch-0.2.0.tgz`](https://github.com/shengtenghou4-star/opencode-loop-watch/releases/download/v0.2.0/opencode-loop-watch-0.2.0.tgz) from the [GitHub Beta release](https://github.com/shengtenghou4-star/opencode-loop-watch/releases/tag/v0.2.0).
+Use the same v0.3.0 Beta package to install the OpenCode terminal plugin.
 
 ```sh
-npm exec --offline --yes --package="/path/to/opencode-loop-watch-0.2.0.tgz" -- opencode-loop-watch
+npm exec --offline --yes --package="/path/to/opencode-loop-watch-0.3.0-beta.1.tgz" -- opencode-loop-watch
 ```
 
 ### Source checkout
