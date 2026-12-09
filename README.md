@@ -1,12 +1,42 @@
-# Loop Watch for OpenCode
+# Loop Watch
 
-Get a warning when OpenCode keeps rereading the same files after context compaction.
+See where a coding agent loses progress. Loop Watch now watches Codex and OpenCode command-line runs and exports a shareable report. The OpenCode terminal plugin also warns when repeated reads span automatic context compactions.
 
-![Two OpenCode runs with the same task. The 64K run shows a read-loop warning. The 96K run writes the result with no warning.](demo/loop-watch.gif)
+![A Loop Watch report shows two files read three times and the same test failure repeated three times.](demo/run-report.png)
 
-The demo summarizes two recorded OpenCode terminal runs and shows the actual warning text.
+This [example report](demo/run-report.html) came from a real OpenCode headless session driven by a scripted model provider.
 
-Loop Watch reads live OpenCode terminal events. It warns when at least two files appear in three consecutive automatic compaction cycles without an observed file change. The warning is tied to the session and appears once per execution. OpenCode's desktop notification settings also apply when the terminal is unfocused.
+## Run diagnostics from this checkout
+
+Stream official JSONL events to Loop Watch. Warnings appear while the agent runs. The report gives each finding's source line for replay.
+
+```sh
+codex exec --json "your task" | node /path/to/loop-watch/run-watch.js --agent codex
+opencode run --format json "your task" | node /path/to/loop-watch/run-watch.js --agent opencode
+```
+
+Inspect a saved UTF-8 trace and save a standalone report with no network dependencies.
+
+```sh
+node run-watch.js --agent opencode --format html run.jsonl > report.html
+node run-watch.js --agent opencode --format json --fail-on-warning run.jsonl
+```
+
+`--fail-on-warning` sets exit code 2 after the report if a pattern is detected. Reports omit prompts, file paths, command arguments, and tool output. OpenCode token counts cover emitted steps, which exclude some auxiliary model work.
+
+| Finding | Evidence |
+| --- | --- |
+| Repeated file reads | At least two files returned unchanged content three times since the last observed edit. |
+| Repeated test failures | A supported test command returned the same failure three times. Node test duration lines are ignored. |
+| Repeated launch failures | Codex reported three attempts at the same command with a failed status and no process exit code. |
+
+The watcher uses the [Codex exec JSONL stream](https://learn.chatgpt.com/docs/non-interactive-mode) and [OpenCode CLI output](https://opencode.ai/docs/cli/commands/). The results reflect the signals present in that stream.
+
+## OpenCode terminal plugin
+
+The terminal plugin reads live OpenCode events. It warns when at least two files appear in three consecutive automatic compaction cycles without an observed file change. The warning is tied to the session and appears once per execution. OpenCode's desktop notification settings also apply when the terminal is unfocused.
+
+![OpenCode warns in the 64K run while the 96K control writes the result.](demo/loop-watch.gif)
 
 ## Install
 
@@ -57,5 +87,12 @@ python .\tests\smoke_windows.py C:\path\to\opencode.exe
 ```
 
 Use `--package-dir` with the extracted npm package to test the release files. Use `--modes builtin shell` to select a subset of the smoke test.
+
+The headless OpenCode test covers both positive findings and a clean control. The Codex smoke test checks a clean CLI stream through a loopback provider. Adapter tests cover Codex command events and launch failures.
+
+```powershell
+python .\tests\smoke_opencode_runs.py C:\path\to\opencode.exe
+python .\tests\smoke_codex.py C:\path\to\codex.exe
+```
 
 [MIT License](LICENSE)
