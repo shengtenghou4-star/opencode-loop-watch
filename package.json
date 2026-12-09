@@ -1,0 +1,15 @@
+{
+  "name": "opencode-loop-watch",
+  "version": "0.1.0",
+  "description": "Live warnings when OpenCode rereads the same files across context compactions.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    "./tui": "./tui.js"
+  },
+  "files": ["tui.js", "read-loop.js", "demo/loop-watch.gif"],
+  "keywords": ["opencode", "opencode-plugin", "coding-agent", "context-compaction"],
+  "scripts": {
+    "test": "node --test"
+  }
+}
