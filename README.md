@@ -14,6 +14,8 @@ Tested with the OpenCode **2.4.6 terminal UI** on Windows. Run one of these comm
 
 ### Downloaded package
 
+Download [`opencode-loop-watch-0.2.0.tgz`](https://github.com/shengtenghou4-star/opencode-loop-watch/releases/download/v0.2.0/opencode-loop-watch-0.2.0.tgz) from the [GitHub Beta release](https://github.com/shengtenghou4-star/opencode-loop-watch/releases/tag/v0.2.0).
+
 ```sh
 npm exec --offline --yes --package="/path/to/opencode-loop-watch-0.2.0.tgz" -- opencode-loop-watch
 ```

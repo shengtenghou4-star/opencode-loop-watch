@@ -4,6 +4,10 @@
   "description": "Live warnings when OpenCode rereads the same files across context compactions.",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shengtenghou4-star/opencode-loop-watch.git"
+  },
   "exports": {
     "./tui": "./tui.js"
   },
