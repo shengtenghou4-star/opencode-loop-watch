@@ -375,9 +375,14 @@ def proxy_for(origin, requests, deepseek, minimax, stall_after_tool, trial_done,
 
                         def revise(correction, edit, feedback):
                             nonlocal active_deadline
-                            active_deadline = contract["deadlineMs"]
+                            if client_closed():
+                                raise ClientClosed
                             with focus_lock:
+                                if progress_file in completed_revision_windows:
+                                    request["revisionWindowAlreadyUsed"] = True
+                                    return {"name": "finish", "arguments": {"status": "This resumed worker already used its revision window."}}
                                 completed_revision_windows.add(progress_file)
+                            active_deadline = contract["deadlineMs"]
                             focused = revision_context(context, workspace, edit, feedback)
                             request["revisionWindow"] = {
                                 "remainingMs": max(0, round(active_deadline - time.time() * 1000)),
