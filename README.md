@@ -27,6 +27,7 @@ The default plan retries once after a confirmed loop with the original task and 
 | `resumeOnVerificationFailure` | Continue the OpenCode session with the independent verifier's feedback after a failed check. |
 | `resumeFallbackOnNewFeedback` | Use the final attempt for a same-session correction when a resumed run exits and exposes a new verification failure. |
 | `resumeEditFirst` | Ask a compatible adapter to start a resumed run from retained source and verifier observations. |
+| `previewResumedEdits` | Run the plan verifier on a temporary workspace copy before a compatible adapter forwards a resumed edit. |
 | `resumeArgv` | Continue an observed OpenCode session after a timeout when independent verification finds unfinished work. |
 | `fallbackArgv` | Run one final attempt with a user-selected command after a retry leaves another recovery condition. |
 | `verifyReserveMs` | Shorten the agent's deadline to leave time for its independent verifier inside the total budget. |

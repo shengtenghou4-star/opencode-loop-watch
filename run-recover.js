@@ -66,6 +66,7 @@ export async function readRecoveryPlan(path) {
   const resumeOnVerificationFailure = optionalFlag(plan.resumeOnVerificationFailure, "resumeOnVerificationFailure")
   const resumeFallbackOnNewFeedback = optionalFlag(plan.resumeFallbackOnNewFeedback, "resumeFallbackOnNewFeedback")
   const resumeEditFirst = optionalFlag(plan.resumeEditFirst, "resumeEditFirst")
+  const previewResumedEdits = optionalFlag(plan.previewResumedEdits, "previewResumedEdits")
   if (idleTimeoutMs === null && plan.idleStartupTimeoutMs != null) {
     throw new Error("idleStartupTimeoutMs requires idleTimeoutMs.")
   }
@@ -80,6 +81,7 @@ export async function readRecoveryPlan(path) {
     throw new Error("resumeFallbackOnNewFeedback requires resumeOnVerificationFailure and fallbackArgv.")
   }
   if (resumeEditFirst && !resume) throw new Error("resumeEditFirst requires resumeArgv.")
+  if (previewResumedEdits && !resumeEditFirst) throw new Error("previewResumedEdits requires resumeEditFirst.")
   if (verifyReserveMs >= timeoutMs || verifyReserveMs > verifyTimeoutMs) {
     throw new Error("verifyReserveMs must be below timeoutMs and at most verifyTimeoutMs.")
   }
@@ -89,7 +91,7 @@ export async function readRecoveryPlan(path) {
     fallback: plan.fallbackArgv == null ? null : argv(plan.fallbackArgv, "fallbackArgv", true),
     verify: argv(plan.verify, "verify"), stopOn: [...new Set(stopOn)],
     timeoutMs, verifyTimeoutMs, verifyReserveMs, idleTimeoutMs, modelProgress, modelGenerationIdleMs,
-    resumeOnVerificationFailure, resumeFallbackOnNewFeedback, resumeEditFirst,
+    resumeOnVerificationFailure, resumeFallbackOnNewFeedback, resumeEditFirst, previewResumedEdits,
     idleStartupTimeoutMs: idleTimeoutMs == null ? null : timeout(plan.idleStartupTimeoutMs, idleTimeoutMs, "idleStartupTimeoutMs"),
     liveVerifyIntervalMs: plan.liveVerifyIntervalMs == null
       ? null : timeout(plan.liveVerifyIntervalMs, null, "liveVerifyIntervalMs"),
@@ -224,6 +226,8 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
   const agentTime = () => Math.max(0, remaining() - plan.verifyReserveMs)
   const variables = { suite: plan.directory, workspace: cwd, prompt: plan.prompt }
   const verifyArgv = expandArguments(plan.verify, variables)
+  const previewVerify = plan.previewResumedEdits
+    ? expandArguments(plan.verify, { ...variables, workspace: "{{workspace}}" }) : null
   const attempts = []
   let lastFeedback = null
   let observedSession = null
@@ -238,6 +242,14 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
     let report
     observedSession = session
     const env = plan.resumeEditFirst ? { ...process.env, LOOP_WATCH_RESUME_EDIT_FIRST: session ? "1" : "0" } : undefined
+    if (env && plan.previewResumedEdits) {
+      delete env.LOOP_WATCH_PREVIEW_EDITS
+      if (session) {
+        env.LOOP_WATCH_PREVIEW_EDITS = JSON.stringify({
+          argv: previewVerify, deadlineMs: Date.now() + attemptTime, timeoutMs: plan.verifyTimeoutMs,
+        })
+      }
+    }
     try {
       report = await guard(expandArguments(command, { ...variables, prompt, session }), {
         agent: plan.agent, stopOn: plan.stopOn, cwd, env, signal, timeoutMs: attemptTime, onFinding,
@@ -308,5 +320,6 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
     ...(plan.resumeOnVerificationFailure ? { resumeOnVerificationFailure: true } : {}),
     ...(plan.resumeFallbackOnNewFeedback ? { resumeFallbackOnNewFeedback: true } : {}),
     ...(plan.resumeEditFirst ? { resumeEditFirst: true } : {}),
+    ...(plan.previewResumedEdits ? { previewResumedEdits: true } : {}),
   }
 }

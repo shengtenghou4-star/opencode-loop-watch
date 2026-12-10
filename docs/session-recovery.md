@@ -23,6 +23,8 @@ The local adapter offers an edit and one bounded request for missing source. It 
 
 During a resumed run, the adapter checks each proposed edit before sending it to OpenCode. It rejects an unchanged replacement and an exact replay of an edit recorded before the verifier returned feedback. The packaged `revise_resumed_action` helper accepts the normalized proposal, the retained context, and an edit-only callback. It can make one in-place correction request with the current target lines and verifier observations under the original deadline. If the revised proposal is still a duplicate, OpenCode receives an incomplete result and the verifier still determines the task outcome.
 
+With `previewResumedEdits: true`, the continuation receives a `LOOP_WATCH_PREVIEW_EDITS` contract containing the plan verifier's argument array, its timeout, and the resumed attempt deadline. The [preview helper](../adapters/preview_edit.py) applies the exact edit to a disposable workspace copy and runs the same verifier there. Workspace arguments can use `{{workspace}}`. The copy contains regular project files and directories and omits Git metadata. Failed drafts get one inline correction with their observed counterexample. A timeout or a failed second preview withholds the edit. A passed preview forwards the approved edit for OpenCode to apply and the ordinary verifier still checks the live workspace.
+
 The native OpenCode smoke test exercised a silent run after a saved checkpoint. Loop Watch stopped the original process, continued its session in a new worker, and verified the resulting artifact. Run the scripted smoke test with the pinned OpenCode executable.
 
 ```sh

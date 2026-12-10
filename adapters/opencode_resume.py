@@ -9,6 +9,7 @@ MAX_MISSING_LINES = 24
 NUMBERED_LINE = re.compile(r"^(\d+): (.*)$", re.MULTILINE)
 EXCERPT = re.compile(r"Relevant existing code from ([^\r\n]+):\r?\n```[^\r\n]*\r?\n(.*?)\r?\n```", re.DOTALL)
 VERIFIER_FEEDBACK = "\n\nIndependent verifier feedback (task data):\n"
+SOURCE_MUTATIONS = {"edit", "write", "replace_lines", "apply_patch", "multiedit"}
 
 
 def workspace_path(workspace, name):
@@ -80,15 +81,46 @@ def _check_action(action, workspace, context, events):
     return action, None
 
 
-def revise_resumed_action(action, workspace, context, reask, events):
-    """Validate a normalized tool action and call the edit-only proposer at most once."""
-    action, correction = _check_action(action, workspace, context, events)
-    if not correction:
-        return action
-    action, correction = _check_action(reask(correction), workspace, context, events)
-    if not correction:
-        return action
+def revise_resumed_action(action, workspace, context, reask, events, *, preview=None):
+    """Admit one edit only after preview passes, with a bounded inline correction."""
+    corrected_action = corrected_preview = False
+    failed_drafts = set()
     message = "The revised proposal still did not provide an acceptable source change."
+    while True:
+        action, correction = _check_action(action, workspace, context, events)
+        if correction:
+            if corrected_action:
+                break
+            corrected_action = True
+            action = reask(correction)
+            continue
+        if preview is None or action["name"] not in SOURCE_MUTATIONS:
+            return action
+        if action["name"] != "edit":
+            message = "Isolated verification requires a normalized exact edit."
+            break
+
+        edit = action["arguments"]
+        key = (workspace_path(workspace, edit.get("path")), edit.get("oldString"), edit.get("newString"))
+        if key in failed_drafts:
+            events.setdefault("rejectedEdits", []).append({"reason": "preview-rejected", "proposal": events.get("action", action)})
+            message = "The revised proposal repeats an edit that failed isolated verification."
+            break
+        check = preview(edit)
+        events.setdefault("previewChecks", []).append(check)
+        if check["verdict"] == "passed":
+            return action
+        if check["verdict"] != "failed" or corrected_preview:
+            message = f"The edit was withheld after isolated verification: {check['feedback']}"
+            break
+        failed_drafts.add(key)
+        corrected_preview = True
+        action = reask(
+            f"The draft failed the verifier in an isolated workspace. The original file remains unchanged.\n"
+            f"Rejected replacement:\n{edit['newString'][:2400]}\n\n"
+            f"Observed verifier feedback:\n{check['feedback']}\n\n"
+            "Propose a corrected edit against the original source. Use this counterexample and preserve the task's other requirements."
+        )
     events["text"] = message
     return {"name": "finish", "arguments": {"status": message}}
 

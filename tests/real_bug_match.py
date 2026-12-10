@@ -28,6 +28,7 @@ from recovery_match import FAST_OPTIONS, instrument_plugin, worker
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from adapters.opencode_resume import MAX_MISSING_LINES, retained_context, revise_resumed_action
+from adapters.preview_edit import preview_edit
 
 
 CHECKS = Path(__file__).with_name("real_bug_checks.py").resolve()
@@ -265,7 +266,8 @@ def source_hint(case, workspace, numbered=False):
     return f"\n\nRelevant existing code from {path}:\n```python\n{source}\n```"
 
 
-def proxy_for(origin, requests, deepseek, minimax, stall_after_tool, trial_done, workspace, local_json, line_edits, progress_dir):
+def proxy_for(origin, requests, deepseek, minimax, stall_after_tool, trial_done, workspace, local_json, line_edits, progress_dir,
+              *, preview_env=None):
     first_stall = Lock()
     focus_lock = Lock()
     focus_modes = {}
@@ -306,13 +308,16 @@ def proxy_for(origin, requests, deepseek, minimax, stall_after_tool, trial_done,
                         allow_missing = mode == "edit-or-missing"
                         request["resumeMode"] = mode if context else "no-retained-source"
 
-                def report_progress(phase):
-                    nonlocal last_generated
+                def client_closed():
                     try:
                         closed = select([self.connection], [], [], 0)[0] and not self.connection.recv(1, socket.MSG_PEEK)
                     except (ConnectionResetError, ConnectionAbortedError):
                         closed = True
-                    if trial_done.is_set() or closed:
+                    return trial_done.is_set() or closed
+
+                def report_progress(phase):
+                    nonlocal last_generated
+                    if client_closed():
                         raise ClientClosed
                     with progress_file.open("ab") as output:
                         output.write({"prefill": b"p", "generation": b"g", "ended": b"e"}[phase])
@@ -338,7 +343,13 @@ def proxy_for(origin, requests, deepseek, minimax, stall_after_tool, trial_done,
                                      for field in ("prompt_tokens", "completion_tokens")}
                             return proposal
 
-                        action = revise_resumed_action(action, workspace, context, reask, request)
+                        preview = None
+                        preview_file = progress_file.with_suffix(".preview")
+                        if preview_file.is_file():
+                            contract = json.loads(preview_file.read_text(encoding="utf-8"))
+                            preview = partial(preview_edit, workspace=workspace, contract=contract,
+                                              env=preview_env, cancelled=client_closed)
+                        action = revise_resumed_action(action, workspace, context, reask, request, preview=preview)
                         if request.get("missingRead") and action["name"] == "read":
                             with focus_lock:
                                 focus_modes[progress_file] = "edit-only"
@@ -447,6 +458,7 @@ def run_trial(args, origin, job):
     print(f"Starting {case} {system}", flush=True)
     requests = []
     trial_done = Event()
+    preview_env = {}
     stall = args.stall_after_tool or (args.stall_hang_cases and case in HANG_CASES)
     with TemporaryDirectory(prefix="loop-watch-real-bug-") as directory:
         scratch = Path(directory)
@@ -458,7 +470,8 @@ def run_trial(args, origin, job):
             progress_dir.mkdir()
         with ThreadingHTTPServer(("127.0.0.1", 0),
                                  proxy_for(origin, requests, args.deepseek, args.minimax, stall,
-                                           trial_done, workspace, args.local_tool_json, args.line_edits, progress_dir)) as proxy:
+                                           trial_done, workspace, args.local_tool_json, args.line_edits, progress_dir,
+                                           preview_env=preview_env)) as proxy:
             config = configuration(proxy, args.context // args.jobs, "builtin")
             provider = config["providers"]["fixture"]
             provider["models"][MODEL]["limit"]["output"] = 768
@@ -477,6 +490,7 @@ def run_trial(args, origin, job):
                 config["plugins"].append({"package": instrument_plugin(args.plugin, scratch),
                                           "options": {**FAST_OPTIONS, "debug": True}})
                 env["OPENCODE_CONFIG_CONTENT"] = json.dumps(config)
+            preview_env.update(env)
             prompt = CASES[case][2] + (" Make the smallest production source change. Use grep or short reads to inspect "
                                       "the relevant code. The patch will be checked with separate regression tests.")
             if case in HANG_CASES:
@@ -507,6 +521,8 @@ def run_trial(args, origin, job):
                     settings["resumeFallbackOnNewFeedback"] = True
                 if args.resume_edit_first:
                     settings["resumeEditFirst"] = True
+                if args.preview_resumed_edits:
+                    settings["previewResumedEdits"] = True
                 plan.write_text(json.dumps(settings), encoding="utf-8")
                 command = [*cli, "recover", str(plan), "--format", "json"]
             else:
@@ -556,6 +572,8 @@ def run_trial(args, origin, job):
             "resumedFocusRequests": sum(request.get("resumeMode") in {"edit-or-missing", "edit-only"} for request in requests),
             "rejectedResumeReads": sum("rejectedRead" in request for request in requests),
             "rejectedResumeEdits": sum(len(request.get("rejectedEdits", [])) for request in requests),
+            "previewChecks": sum(len(request.get("previewChecks", [])) for request in requests),
+            "previewPasses": sum(check["verdict"] == "passed" for request in requests for check in request.get("previewChecks", [])),
         }
         (output / "result.json").write_text(json.dumps(row, indent=2), encoding="utf-8")
         print(json.dumps(row), flush=True)
@@ -629,6 +647,7 @@ def main(args):
         "modelGenerationIdleMs": args.generation_idle_ms, "resumeOnVerificationFailure": args.resume_on_verification_failure,
         "resumeFallbackOnNewFeedback": args.resume_fallback_on_new_feedback,
         "resumeEditFirst": args.resume_edit_first,
+        "previewResumedEdits": args.preview_resumed_edits,
         "summary": {system: {"verified": sum(row["verified"] for row in trials if row["system"] == system),
                              "attempted": len(cases)} for system in SYSTEMS},
         "trials": trials,
@@ -647,6 +666,9 @@ if __name__ == "__main__":
             progress_file.touch(exist_ok=False)
             if os.environ.get("LOOP_WATCH_RESUME_EDIT_FIRST") == "1":
                 progress_file.with_suffix(".resume-edit").touch(exist_ok=False)
+                preview = os.environ.pop("LOOP_WATCH_PREVIEW_EDITS", None)
+                if preview:
+                    progress_file.with_suffix(".preview").write_text(preview, encoding="utf-8")
             worker_config = json.loads(os.environ["OPENCODE_CONFIG_CONTENT"])
             settings = worker_config["providers"]["fixture"]["settings"]
             settings["baseURL"] = settings["baseURL"].removesuffix("/v1") + f"/attempt/{attempt}/v1"
@@ -679,6 +701,7 @@ if __name__ == "__main__":
     parser.add_argument("--resume-on-verification-failure", action="store_true", help="Continue the OpenCode session with verifier feedback")
     parser.add_argument("--resume-fallback-on-new-feedback", action="store_true", help="Use the fallback slot for one same-session correction")
     parser.add_argument("--resume-edit-first", action="store_true", help="Prefer an edit from retained source on the first resumed tool turn")
+    parser.add_argument("--preview-resumed-edits", action="store_true", help="Use the same verifier on a copy before forwarding resumed edits")
     parser.add_argument("--stall-after-tool", action="store_true",
                         help="Hold the first model stream requested after a tool result open for up to 75 seconds")
     parser.add_argument("--stall-hang-cases", action="store_true",
@@ -694,6 +717,8 @@ if __name__ == "__main__":
         parser.error("--resume-fallback-on-new-feedback requires --resume-on-verification-failure")
     if args.resume_edit_first and not (args.resume_session and args.model_progress and args.line_edits):
         parser.error("--resume-edit-first requires --resume-session, --model-progress and --line-edits")
+    if args.preview_resumed_edits and not args.resume_edit_first:
+        parser.error("--preview-resumed-edits requires --resume-edit-first")
     if args.ark_model and (args.stall_after_tool or args.stall_hang_cases or not os.environ.get("ARK_API_KEY")):
         parser.error("--ark-model uses ARK_API_KEY and OpenCode's native transport")
     if not args.preflight_only and args.deepseek and not os.environ.get("DEEPSEEK_API_KEY"):
