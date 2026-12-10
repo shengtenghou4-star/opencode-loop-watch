@@ -26,6 +26,30 @@ The packaged CLI also passed two deterministic checks. A response that ended nor
 
 The first request submitted to the model matched byte-for-byte within all nine pairs. Loop Watch reached the end of the three stopped workers 12.180 to 12.305 seconds after their last content advance, and continued the original session in each case. In two cases its first action after continuation was a source edit, and both failed the independent check. In `tqdm-exit-1751`, the same short timer interrupted a later response again even though the harness injected only one pause. The local model server was processing another request's prefill during that later interval. [Beta 1 per-trial records](../demo/repair-focused-retest.json)
 
+## Beta 2 changes
+
+After a model-generation timeout, the retry and any fallback use the regular 34-second idle window. The initial attempt keeps the 12-second timer once generation starts. A retry entered after verification failure still starts with the short timer available.
+
+The independent hang reproductions now capture Python thread stacks before the child deadline and return up to three relevant project frames. They also report exceptions raised by a failed repair. The `tqdm-1` verifier records all three input observations in the same run. These observations describe behavior in the candidate workspace at verification time. Neither verifier reads upstream fixes.
+
+In `tqdm-1`, both arms again removed the outer `enumerate`. The check observed bare values for zero and `TypeError` for positive and negative starts. The Loop Watch retry kept the session and received all three failures, but made no further edit. Its generation timer fired during this verification-triggered retry.
+
+## Beta 2 results and acceptance audit
+
+The original verifier reported 4 / 9 for Loop Watch and 3 / 9 for Auto Resume. Both passed 3 / 6 ordinary tasks. Loop Watch passed the original atexit check in 111.095 seconds. All three injected interruptions stopped the initial worker 12.211 to 12.272 seconds after its last generated output. Each continued its original session and attempted a source edit. No continued worker in these three cases was stopped by the short timer.
+
+The prompt for `tqdm-exit-1751` requires explicit `monitor.exit()` to keep waiting for the monitor thread. The original verifier exercised only the atexit path. The generated edit removed the join from both paths.
+
+| Revision or recorded edit | Atexit returns while lock is held | Explicit exit waits for the monitor |
+| --- | --- | --- |
+| Pinned buggy revision | Fail | Pass |
+| Recorded Beta 2 generated edit | Pass | Fail |
+| Pinned upstream fix | Pass | Pass |
+
+The explicit-exit audit holds the write lock until the test has observed whether a caller returns, then releases the lock and checks that the monitor terminates. Replaying the exact model edit on the pinned starting snapshot reproduced the regression. The revised verifier includes this assertion before awarding credit. The audited original run awards both arms 3 / 9.
+
+Both arms then repeated `tqdm-exit-1751` with the expanded verifier, the same model weights and the same 145-second budget. Neither passed. Loop Watch continued the session and made another edit, and the atexit callback still blocked. Replacing only this pair leaves the combined score at 3 / 9 for each arm. [Beta 2 per-trial records and audit](../demo/repair-focused-retest-beta2.json)
+
 ## Reproduce
 
 Use the existing [nine-case command](opencode-recovery-retest.md#reproduce) with `--model-progress --generation-idle-ms 12000 --resume-on-verification-failure` and a fresh output directory.

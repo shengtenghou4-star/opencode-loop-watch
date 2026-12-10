@@ -9,7 +9,7 @@ import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from threading import Event, Lock, current_thread
+from threading import Event, Lock, Thread, current_thread
 from unittest.mock import patch
 
 
@@ -156,6 +156,27 @@ def monitor_atexit():
         assert monitor.was_killed.is_set()
     monitor.join(2)
     assert not monitor.is_alive()
+
+    waiting.clear()
+    started, returned = Event(), Event()
+
+    def explicit_exit():
+        started.set()
+        monitor.exit()
+        returned.set()
+
+    with lock:
+        with patch("atexit.register"):
+            monitor = TMonitor(LockedBars, 0.01)
+        assert waiting.wait(2), "The explicit-exit monitor must reach the held write lock"
+        caller = Thread(target=explicit_exit, daemon=True)
+        caller.start()
+        assert started.wait(1), "The explicit exit caller must start"
+        returned_early = returned.wait(0.35)
+    caller.join(2)
+    monitor.join(2)
+    assert not returned_early, "Explicit monitor.exit returned before its worker could stop"
+    assert returned.is_set() and not monitor.is_alive()
 
 
 HANG_CHECKS = {
