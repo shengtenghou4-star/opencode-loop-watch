@@ -27,7 +27,7 @@ from fixture import MODEL, configuration, opencode_env
 from recovery_match import FAST_OPTIONS, instrument_plugin, worker
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from adapters.opencode_resume import MAX_MISSING_LINES, edit_rejection, retained_context
+from adapters.opencode_resume import MAX_MISSING_LINES, retained_context, revise_resumed_action
 
 
 CHECKS = Path(__file__).with_name("real_bug_checks.py").resolve()
@@ -253,29 +253,6 @@ def local_action(origin, data, workspace, line_edits, first_chunk_only, inspect_
     return action, usage
 
 
-def check_resume_action(action, request, workspace, context):
-    name, arguments = action["name"], action["arguments"]
-    if name == "read_missing" and context:
-        missing = context.missing_read(arguments, workspace)
-        if missing:
-            request["missingRead"] = missing
-            return {"name": "read", "arguments": missing}, None
-        request["rejectedRead"] = arguments
-        return action, "The requested lines are already visible or the read was invalid. Make the edit from the available source."
-    if name == "edit":
-        reason = edit_rejection(arguments, workspace, context)
-        if reason:
-            request.setdefault("rejectedEdits", []).append({"reason": reason, "proposal": request["action"]})
-            why = ("The proposed edit would leave the current code unchanged." if reason == "unchanged"
-                   else "The independent verifier already rejected this exact edit.")
-            return action, (
-                f"{why} No file was modified. Current target lines:\n{arguments['oldString'][:2400]}\n\n"
-                "Propose a different source change that makes the verifier's observed result match the expected result. "
-                "Use the retained context and preserve the other requirements."
-            )
-    return action, None
-
-
 def source_hint(case, workspace, numbered=False):
     path, anchor, before, after = SOURCE_HINTS[case]
     lines = (workspace / path).read_text(encoding="utf-8").splitlines()
@@ -353,16 +330,15 @@ def proxy_for(origin, requests, deepseek, minimax, stall_after_tool, trial_done,
                     action, usage = local_action(origin, data, workspace, line_edits, stall, stall_after_tool and not after_tool,
                                                  request, progress, context=context if mode else None, allow_missing=allow_missing)
                     if resumed:
-                        action, correction = check_resume_action(action, request, workspace, context)
-                        if correction:
-                            action, next_usage = local_action(origin, data, workspace, line_edits, False, False,
-                                                              request, progress, context=context, correction=correction)
+                        def reask(correction):
+                            nonlocal usage
+                            proposal, next_usage = local_action(origin, data, workspace, line_edits, False, False,
+                                                                request, progress, context=context, correction=correction)
                             usage = {field: usage.get(field, 0) + next_usage.get(field, 0)
                                      for field in ("prompt_tokens", "completion_tokens")}
-                            action, correction = check_resume_action(action, request, workspace, context)
-                            if correction:
-                                request["text"] = "The revised proposal still did not provide an acceptable source change."
-                                action = {"name": "finish", "arguments": {"status": request["text"]}}
+                            return proposal
+
+                        action = revise_resumed_action(action, workspace, context, reask, request)
                         if request.get("missingRead") and action["name"] == "read":
                             with focus_lock:
                                 focus_modes[progress_file] = "edit-only"

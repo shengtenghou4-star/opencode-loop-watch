@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 import unittest
 
-from adapters.opencode_resume import VERIFIER_FEEDBACK, edit_rejection, retained_context
+from adapters.opencode_resume import VERIFIER_FEEDBACK, edit_rejection, retained_context, revise_resumed_action
 
 
 ROOT = Path.cwd().resolve()
@@ -70,6 +70,24 @@ class OpenCodeResumeTest(unittest.TestCase):
         self.assertIsNone(edit_rejection({**bad, "path": "other.py"}, ROOT, context))
         self.assertIsNone(edit_rejection(bad, ROOT, retained_context([*history, FEEDBACK], ROOT)))
         self.assertIsNone(edit_rejection(bad, ROOT, retained_context([TASK, feedback, *history[1:]], ROOT)))
+
+    def test_revises_inline_once_and_never_releases_a_second_duplicate(self):
+        duplicate = {"name": "edit", "arguments": {"path": "demo.py", "oldString": "rate = 3", "newString": "rate = 3"}}
+        different = {**duplicate, "arguments": {**duplicate["arguments"], "newString": "rate = 7"}}
+        for proposal, expected_action, rejects in ((different, "edit", 1), (duplicate, "finish", 2)):
+            with self.subTest(expected_action=expected_action):
+                prompts, events = [], {}
+
+                def reask(prompt):
+                    prompts.append(prompt)
+                    return proposal
+
+                result = revise_resumed_action(duplicate, ROOT, self.context(), reask, events)
+                self.assertEqual(result["name"], expected_action)
+                self.assertEqual(len(prompts), 1)
+                self.assertIn("Current target lines:\nrate = 3", prompts[0])
+                self.assertIn("expected result", prompts[0])
+                self.assertEqual(len(events["rejectedEdits"]), rejects)
 
 
 if __name__ == "__main__":

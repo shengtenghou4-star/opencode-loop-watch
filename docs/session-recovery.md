@@ -21,7 +21,7 @@ Set `resumeEditFirst: true` when the continuation command uses a compatible prov
 
 The local adapter offers an edit and one bounded request for missing source. It trims that request to an unseen range and then offers an edit. A request for already visible lines is sent back to the model with the edit schema, without a tool read. If the transcript has no completed source evidence, the adapter uses its usual tool choices.
 
-During a resumed run, the adapter checks each proposed edit before sending it to OpenCode. It rejects an unchanged replacement and an exact replay of an edit recorded before the verifier returned feedback. One in-place correction request gives the model the current target lines and retained verifier observations under the original deadline. If the revised proposal is still a duplicate, OpenCode receives an incomplete result and the verifier still determines the task outcome.
+During a resumed run, the adapter checks each proposed edit before sending it to OpenCode. It rejects an unchanged replacement and an exact replay of an edit recorded before the verifier returned feedback. The packaged `revise_resumed_action` helper accepts the normalized proposal, the retained context, and an edit-only callback. It can make one in-place correction request with the current target lines and verifier observations under the original deadline. If the revised proposal is still a duplicate, OpenCode receives an incomplete result and the verifier still determines the task outcome.
 
 The native OpenCode smoke test exercised a silent run after a saved checkpoint. Loop Watch stopped the original process, continued its session in a new worker, and verified the resulting artifact. Run the scripted smoke test with the pinned OpenCode executable.
 

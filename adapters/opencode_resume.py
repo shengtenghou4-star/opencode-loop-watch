@@ -57,6 +57,42 @@ def edit_rejection(arguments, workspace, context=None):
     return None
 
 
+def _check_action(action, workspace, context, events):
+    name, arguments = action["name"], action["arguments"]
+    if name == "read_missing" and context:
+        missing = context.missing_read(arguments, workspace)
+        if missing:
+            events["missingRead"] = missing
+            return {"name": "read", "arguments": missing}, None
+        events["rejectedRead"] = arguments
+        return action, "The requested lines are already visible or the read was invalid. Make the edit from the available source."
+    if name == "edit":
+        reason = edit_rejection(arguments, workspace, context)
+        if reason:
+            events.setdefault("rejectedEdits", []).append({"reason": reason, "proposal": events.get("action", action)})
+            why = ("The proposed edit would leave the current code unchanged." if reason == "unchanged"
+                   else "The independent verifier already rejected this exact edit.")
+            return action, (
+                f"{why} No file was modified. Current target lines:\n{arguments['oldString'][:2400]}\n\n"
+                "Propose a different source change that makes the verifier's observed result match the expected result. "
+                "Use the retained context and preserve the other requirements."
+            )
+    return action, None
+
+
+def revise_resumed_action(action, workspace, context, reask, events):
+    """Validate a normalized tool action and call the edit-only proposer at most once."""
+    action, correction = _check_action(action, workspace, context, events)
+    if not correction:
+        return action
+    action, correction = _check_action(reask(correction), workspace, context, events)
+    if not correction:
+        return action
+    message = "The revised proposal still did not provide an acceptable source change."
+    events["text"] = message
+    return {"name": "finish", "arguments": {"status": message}}
+
+
 def retained_context(messages, workspace):
     workspace = workspace.resolve()
     users = [m["content"] for m in messages if m.get("role") == "user" and isinstance(m.get("content"), str)]
