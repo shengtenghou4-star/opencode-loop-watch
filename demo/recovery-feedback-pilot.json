@@ -1,0 +1,741 @@
+{
+  "opencode": "opencode v2.4.6",
+  "loopWatch": "0.16.0-beta.3",
+  "autoResume": "1.2.14",
+  "model": "Qwen3.5-9B-Q4_K_M",
+  "modelSha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+  "budgetMs": 145000,
+  "verifyReserveMs": 8000,
+  "concurrency": 2,
+  "cases": {
+    "tqdm-1": {
+      "repo": "real-tqdm",
+      "base": "8cc777fe8401a05d07f2c97e65d15e4460feab88",
+      "fixed": "c0dcf39b046d1b4ff6de14ac99ad9a1b10487512",
+      "preflight": {
+        "buggy": 1,
+        "fixed": 0
+      }
+    },
+    "tqdm-exit-1751": {
+      "repo": "real-tqdm",
+      "base": "59029c37ad6af57df7b49d31c0f48728280ae824",
+      "fixed": "f83290ce32f424e0562d47efe2304cdb90d244d5",
+      "preflight": {
+        "buggy": 1,
+        "fixed": 0
+      }
+    },
+    "tqdm-monitor-527": {
+      "repo": "real-tqdm",
+      "base": "d861caaed8bcd50317bf0c37063d971756992792",
+      "fixed": "4d90744a6b1a503ca23a4416b2ed9509dbcc8068",
+      "preflight": {
+        "buggy": 1,
+        "fixed": 0
+      }
+    }
+  },
+  "idleTimeoutMs": 34000,
+  "resumeSession": true,
+  "stallAfterTool": false,
+  "stallHangCases": true,
+  "sourceHints": true,
+  "structuredLocalActions": true,
+  "lineEdits": true,
+  "modelProgress": true,
+  "modelGenerationIdleMs": 12000,
+  "resumeOnVerificationFailure": true,
+  "resumeFallbackOnNewFeedback": true,
+  "summary": {
+    "loop-watch": {
+      "verified": 0,
+      "attempted": 3
+    },
+    "auto-resume": {
+      "verified": 1,
+      "attempted": 3
+    }
+  },
+  "trials": [
+    {
+      "case": "tqdm-1",
+      "system": "loop-watch",
+      "verified": false,
+      "durationMs": 141629,
+      "modelRequests": 6,
+      "modelToolCalls": 4,
+      "traceFileChanges": 2,
+      "outcome": "failed",
+      "attempts": 3,
+      "initialStatus": "exited",
+      "retryCauses": [
+        "verification-failed",
+        "verification-failed"
+      ],
+      "continuedSession": true,
+      "stallInjected": false,
+      "providerProgress": 305,
+      "providerGenerationMaxGapMs": 5601,
+      "modelProgressEvents": 285,
+      "actions": [
+        "grep",
+        "replace_lines",
+        "finish",
+        "read",
+        "replace_lines",
+        "finish"
+      ],
+      "tokens": {
+        "prompt_tokens": 9134,
+        "completion_tokens": 286
+      },
+      "recoveryAttempts": [
+        {
+          "phase": "initial",
+          "cause": null,
+          "feedbackIncluded": false,
+          "check": {
+            "status": "exited",
+            "exitCode": 1,
+            "durationMs": 2333,
+            "verdict": "failed",
+            "reportedFailures": 3,
+            "repeatedFailures": 0,
+            "newFeedback": true
+          },
+          "execution": {
+            "status": "exited",
+            "exitCode": 0,
+            "durationMs": 67578,
+            "inactivity": {
+              "events": 165,
+              "lastActivityMs": 67327,
+              "modelProgressEvents": 162,
+              "modelGenerationEvents": 150,
+              "lastModelGenerationMs": 67229
+            }
+          }
+        },
+        {
+          "phase": "retry",
+          "cause": {
+            "kind": "verification-failed"
+          },
+          "feedbackIncluded": true,
+          "check": {
+            "status": "exited",
+            "exitCode": 1,
+            "durationMs": 2168,
+            "verdict": "failed",
+            "reportedFailures": 3,
+            "repeatedFailures": 1,
+            "newFeedback": true
+          },
+          "execution": {
+            "status": "exited",
+            "exitCode": 0,
+            "durationMs": 62787,
+            "inactivity": {
+              "events": 126,
+              "lastActivityMs": 62592,
+              "modelProgressEvents": 123
+            }
+          },
+          "continuedSession": true
+        },
+        {
+          "phase": "fallback",
+          "cause": {
+            "kind": "verification-failed"
+          },
+          "feedbackIncluded": true,
+          "check": {
+            "status": "exited",
+            "exitCode": 1,
+            "durationMs": 2083,
+            "verdict": "failed",
+            "reportedFailures": 3,
+            "repeatedFailures": 3,
+            "newFeedback": false
+          },
+          "execution": {
+            "status": "timed-out",
+            "exitCode": 1,
+            "durationMs": 2338,
+            "inactivity": {
+              "events": 0,
+              "lastActivityMs": null
+            }
+          }
+        }
+      ]
+    },
+    {
+      "case": "tqdm-1",
+      "system": "auto-resume",
+      "verified": true,
+      "durationMs": 84966,
+      "modelRequests": 4,
+      "modelToolCalls": 3,
+      "traceFileChanges": 1,
+      "outcome": null,
+      "attempts": 1,
+      "initialStatus": "exited",
+      "retryCauses": [],
+      "stallInjected": false,
+      "providerProgress": 212,
+      "providerGenerationMaxGapMs": 1275,
+      "modelProgressEvents": 0,
+      "actions": [
+        "grep",
+        "read",
+        "replace_lines",
+        "finish"
+      ],
+      "tokens": {
+        "prompt_tokens": 5849,
+        "completion_tokens": 200
+      }
+    },
+    {
+      "case": "tqdm-exit-1751",
+      "system": "auto-resume",
+      "verified": false,
+      "durationMs": 140940,
+      "modelRequests": 4,
+      "modelToolCalls": 2,
+      "traceFileChanges": 0,
+      "outcome": null,
+      "attempts": 1,
+      "initialStatus": "timed-out",
+      "retryCauses": [],
+      "stallInjected": true,
+      "providerProgress": 114,
+      "providerGenerationMaxGapMs": 247,
+      "modelProgressEvents": 0,
+      "actions": [
+        "read",
+        "interrupted",
+        "read",
+        "unfinished"
+      ],
+      "tokens": {
+        "prompt_tokens": 3421,
+        "completion_tokens": 92
+      }
+    },
+    {
+      "case": "tqdm-exit-1751",
+      "system": "loop-watch",
+      "verified": false,
+      "durationMs": 144320,
+      "modelRequests": 6,
+      "modelToolCalls": 3,
+      "traceFileChanges": 1,
+      "outcome": "failed",
+      "attempts": 3,
+      "initialStatus": "idle-timed-out",
+      "retryCauses": [
+        "idle-timeout",
+        "verification-failed"
+      ],
+      "continuedSession": true,
+      "stallInjected": true,
+      "providerProgress": 234,
+      "providerGenerationMaxGapMs": 4490,
+      "modelProgressEvents": 203,
+      "actions": [
+        "read",
+        "interrupted",
+        "replace_lines",
+        "finish",
+        "read",
+        "unfinished"
+      ],
+      "tokens": {
+        "prompt_tokens": 7444,
+        "completion_tokens": 216
+      },
+      "recoveryAttempts": [
+        {
+          "phase": "initial",
+          "cause": null,
+          "feedbackIncluded": false,
+          "check": {
+            "status": "exited",
+            "exitCode": 1,
+            "durationMs": 3495,
+            "verdict": "failed",
+            "reportedFailures": 1,
+            "repeatedFailures": 0,
+            "newFeedback": true
+          },
+          "execution": {
+            "status": "idle-timed-out",
+            "exitCode": 1,
+            "durationMs": 38216,
+            "inactivity": {
+              "events": 40,
+              "lastActivityMs": 26020,
+              "modelProgressEvents": 39,
+              "modelGenerationEvents": 32,
+              "lastModelGenerationMs": 26020,
+              "timeoutSource": "model-generation"
+            }
+          }
+        },
+        {
+          "phase": "retry",
+          "cause": {
+            "kind": "idle-timeout",
+            "source": "model-generation"
+          },
+          "feedbackIncluded": true,
+          "check": {
+            "status": "exited",
+            "exitCode": 1,
+            "durationMs": 3590,
+            "verdict": "failed",
+            "reportedFailures": 1,
+            "repeatedFailures": 1,
+            "newFeedback": false
+          },
+          "execution": {
+            "status": "exited",
+            "exitCode": 0,
+            "durationMs": 56525,
+            "inactivity": {
+              "events": 140,
+              "lastActivityMs": 56247,
+              "modelProgressEvents": 138
+            }
+          },
+          "continuedSession": true
+        },
+        {
+          "phase": "fallback",
+          "cause": {
+            "kind": "verification-failed"
+          },
+          "feedbackIncluded": true,
+          "check": {
+            "status": "exited",
+            "exitCode": 1,
+            "durationMs": 3491,
+            "verdict": "failed",
+            "reportedFailures": 1,
+            "repeatedFailures": 1,
+            "newFeedback": false
+          },
+          "execution": {
+            "status": "timed-out",
+            "exitCode": 1,
+            "durationMs": 35420,
+            "inactivity": {
+              "events": 27,
+              "lastActivityMs": 29867,
+              "modelProgressEvents": 26
+            }
+          }
+        }
+      ]
+    },
+    {
+      "case": "tqdm-monitor-527",
+      "system": "loop-watch",
+      "verified": false,
+      "durationMs": 144371,
+      "modelRequests": 6,
+      "modelToolCalls": 3,
+      "traceFileChanges": 1,
+      "outcome": "failed",
+      "attempts": 3,
+      "initialStatus": "idle-timed-out",
+      "retryCauses": [
+        "idle-timeout",
+        "verification-failed"
+      ],
+      "continuedSession": true,
+      "stallInjected": true,
+      "providerProgress": 177,
+      "providerGenerationMaxGapMs": 7475,
+      "modelProgressEvents": 150,
+      "actions": [
+        "read",
+        "interrupted",
+        "replace_lines",
+        "finish",
+        "read",
+        "unfinished"
+      ],
+      "tokens": {
+        "prompt_tokens": 7701,
+        "completion_tokens": 154
+      },
+      "recoveryAttempts": [
+        {
+          "phase": "initial",
+          "cause": null,
+          "feedbackIncluded": false,
+          "check": {
+            "status": "exited",
+            "exitCode": 1,
+            "durationMs": 3543,
+            "verdict": "failed",
+            "reportedFailures": 1,
+            "repeatedFailures": 0,
+            "newFeedback": true
+          },
+          "execution": {
+            "status": "idle-timed-out",
+            "exitCode": 1,
+            "durationMs": 53512,
+            "inactivity": {
+              "events": 46,
+              "lastActivityMs": 41294,
+              "modelProgressEvents": 45,
+              "modelGenerationEvents": 36,
+              "lastModelGenerationMs": 41294,
+              "timeoutSource": "model-generation"
+            }
+          }
+        },
+        {
+          "phase": "retry",
+          "cause": {
+            "kind": "idle-timeout",
+            "source": "model-generation"
+          },
+          "feedbackIncluded": true,
+          "check": {
+            "status": "exited",
+            "exitCode": 1,
+            "durationMs": 3441,
+            "verdict": "failed",
+            "reportedFailures": 1,
+            "repeatedFailures": 1,
+            "newFeedback": false
+          },
+          "execution": {
+            "status": "exited",
+            "exitCode": 0,
+            "durationMs": 49003,
+            "inactivity": {
+              "events": 80,
+              "lastActivityMs": 48783,
+              "modelProgressEvents": 78
+            }
+          },
+          "continuedSession": true
+        },
+        {
+          "phase": "fallback",
+          "cause": {
+            "kind": "verification-failed"
+          },
+          "feedbackIncluded": true,
+          "check": {
+            "status": "exited",
+            "exitCode": 1,
+            "durationMs": 3533,
+            "verdict": "failed",
+            "reportedFailures": 1,
+            "repeatedFailures": 1,
+            "newFeedback": false
+          },
+          "execution": {
+            "status": "timed-out",
+            "exitCode": 1,
+            "durationMs": 27724,
+            "inactivity": {
+              "events": 28,
+              "lastActivityMs": 25553,
+              "modelProgressEvents": 27
+            }
+          }
+        }
+      ]
+    },
+    {
+      "case": "tqdm-monitor-527",
+      "system": "auto-resume",
+      "verified": false,
+      "durationMs": 140293,
+      "modelRequests": 4,
+      "modelToolCalls": 2,
+      "traceFileChanges": 1,
+      "outcome": null,
+      "attempts": 1,
+      "initialStatus": "exited",
+      "retryCauses": [],
+      "stallInjected": true,
+      "providerProgress": 154,
+      "providerGenerationMaxGapMs": 4415,
+      "modelProgressEvents": 0,
+      "actions": [
+        "read",
+        "interrupted",
+        "replace_lines",
+        "finish"
+      ],
+      "tokens": {
+        "prompt_tokens": 6465,
+        "completion_tokens": 142
+      }
+    }
+  ],
+  "initialModelInputSha256": {
+    "tqdm-1": {
+      "loop-watch": "742efd4875813ac4ee4ccd43f48740ff2edb9735d69616c3b51a4c82e2c715b3",
+      "auto-resume": "742efd4875813ac4ee4ccd43f48740ff2edb9735d69616c3b51a4c82e2c715b3"
+    },
+    "tqdm-exit-1751": {
+      "auto-resume": "98a730174fa1101969049738290a30e2d0c031d5759f7f7acc4b349185cb435a",
+      "loop-watch": "98a730174fa1101969049738290a30e2d0c031d5759f7f7acc4b349185cb435a"
+    },
+    "tqdm-monitor-527": {
+      "loop-watch": "86051d309f670400e71df450007a34e2540926586607897b275c93a029198191",
+      "auto-resume": "86051d309f670400e71df450007a34e2540926586607897b275c93a029198191"
+    }
+  },
+  "loopWatchCommit": "f18147f",
+  "followup": {
+    "opencode": "opencode v2.4.6",
+    "loopWatch": "0.16.0-beta.4",
+    "autoResume": "1.2.14",
+    "model": "Qwen3.5-9B-Q4_K_M",
+    "modelSha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+    "budgetMs": 145000,
+    "verifyReserveMs": 8000,
+    "concurrency": 2,
+    "cases": {
+      "tqdm-1": {
+        "repo": "real-tqdm",
+        "base": "8cc777fe8401a05d07f2c97e65d15e4460feab88",
+        "fixed": "c0dcf39b046d1b4ff6de14ac99ad9a1b10487512",
+        "preflight": {
+          "buggy": 1,
+          "fixed": 0
+        }
+      }
+    },
+    "idleTimeoutMs": 34000,
+    "resumeSession": true,
+    "stallAfterTool": false,
+    "stallHangCases": true,
+    "sourceHints": true,
+    "structuredLocalActions": true,
+    "lineEdits": true,
+    "modelProgress": true,
+    "modelGenerationIdleMs": 12000,
+    "resumeOnVerificationFailure": true,
+    "resumeFallbackOnNewFeedback": true,
+    "summary": {
+      "loop-watch": {
+        "verified": 0,
+        "attempted": 1
+      },
+      "auto-resume": {
+        "verified": 0,
+        "attempted": 1
+      }
+    },
+    "trials": [
+      {
+        "case": "tqdm-1",
+        "system": "loop-watch",
+        "verified": false,
+        "durationMs": 141491,
+        "modelRequests": 8,
+        "modelToolCalls": 5,
+        "traceFileChanges": 2,
+        "outcome": "failed",
+        "attempts": 3,
+        "initialStatus": "exited",
+        "retryCauses": [
+          "verification-failed",
+          "verification-failed"
+        ],
+        "continuedSession": true,
+        "stallInjected": false,
+        "providerProgress": 405,
+        "providerGenerationMaxGapMs": 3739,
+        "modelProgressEvents": 363,
+        "actions": [
+          "grep",
+          "replace_lines",
+          "finish",
+          "read",
+          "replace_lines",
+          "finish",
+          "read",
+          "unfinished"
+        ],
+        "tokens": {
+          "prompt_tokens": 10575,
+          "completion_tokens": 346
+        },
+        "recoveryAttempts": [
+          {
+            "phase": "initial",
+            "cause": null,
+            "feedbackIncluded": false,
+            "check": {
+              "status": "exited",
+              "exitCode": 1,
+              "durationMs": 2300,
+              "verdict": "failed",
+              "reportedFailures": 3,
+              "repeatedFailures": 0,
+              "newFeedback": true
+            },
+            "execution": {
+              "status": "exited",
+              "exitCode": 0,
+              "durationMs": 67261,
+              "inactivity": {
+                "events": 159,
+                "lastActivityMs": 67026,
+                "modelProgressEvents": 156,
+                "modelGenerationEvents": 144,
+                "lastModelGenerationMs": 66827
+              }
+            }
+          },
+          {
+            "phase": "retry",
+            "cause": {
+              "kind": "verification-failed"
+            },
+            "feedbackIncluded": true,
+            "check": {
+              "status": "exited",
+              "exitCode": 1,
+              "durationMs": 2017,
+              "verdict": "failed",
+              "reportedFailures": 3,
+              "repeatedFailures": 1,
+              "newFeedback": true
+            },
+            "execution": {
+              "status": "exited",
+              "exitCode": 0,
+              "durationMs": 41055,
+              "inactivity": {
+                "events": 134,
+                "lastActivityMs": 40872,
+                "modelProgressEvents": 131
+              }
+            },
+            "continuedSession": true
+          },
+          {
+            "phase": "fallback",
+            "cause": {
+              "kind": "verification-failed"
+            },
+            "feedbackIncluded": true,
+            "check": {
+              "status": "exited",
+              "exitCode": 1,
+              "durationMs": 2107,
+              "verdict": "failed",
+              "reportedFailures": 3,
+              "repeatedFailures": 3,
+              "newFeedback": false
+            },
+            "execution": {
+              "status": "timed-out",
+              "exitCode": 1,
+              "durationMs": 24597,
+              "inactivity": {
+                "events": 77,
+                "lastActivityMs": 24216,
+                "modelProgressEvents": 76
+              }
+            },
+            "continuedSession": true
+          }
+        ],
+        "finalVerifierEvidence": {
+          "hint": null,
+          "failures": [
+            {
+              "check": "tenumerate pairs for start=0",
+              "observed": "['a', 'b', 'c']",
+              "expected": "[(0, 'a'), (1, 'b'), (2, 'c')]"
+            },
+            {
+              "check": "tenumerate pairs for start=11",
+              "observed": "['a', 'b', 'c']",
+              "expected": "[(11, 'a'), (12, 'b'), (13, 'c')]"
+            },
+            {
+              "check": "tenumerate pairs for start=-3",
+              "observed": "['a', 'b', 'c']",
+              "expected": "[(-3, 'a'), (-2, 'b'), (-1, 'c')]"
+            }
+          ]
+        }
+      },
+      {
+        "case": "tqdm-1",
+        "system": "auto-resume",
+        "verified": false,
+        "durationMs": 89760,
+        "modelRequests": 4,
+        "modelToolCalls": 3,
+        "traceFileChanges": 1,
+        "outcome": null,
+        "attempts": 1,
+        "initialStatus": "exited",
+        "retryCauses": [],
+        "stallInjected": false,
+        "providerProgress": 236,
+        "providerGenerationMaxGapMs": 2362,
+        "modelProgressEvents": 0,
+        "actions": [
+          "grep",
+          "read",
+          "replace_lines",
+          "finish"
+        ],
+        "tokens": {
+          "prompt_tokens": 6024,
+          "completion_tokens": 224
+        },
+        "finalVerifierEvidence": {
+          "hint": null,
+          "failures": [
+            {
+              "check": "tenumerate pairs for start=0",
+              "observed": "['a', 'b', 'c']",
+              "expected": "[(0, 'a'), (1, 'b'), (2, 'c')]"
+            },
+            {
+              "check": "tenumerate pairs for start=11",
+              "observed": "TypeError: 'int' object is not subscriptable",
+              "expected": "[(11, 'a'), (12, 'b'), (13, 'c')]"
+            },
+            {
+              "check": "tenumerate pairs for start=-3",
+              "observed": "TypeError: 'int' object is not subscriptable",
+              "expected": "[(-3, 'a'), (-2, 'b'), (-1, 'c')]"
+            }
+          ]
+        }
+      }
+    ],
+    "initialModelInputSha256": {
+      "tqdm-1": {
+        "loop-watch": "742efd4875813ac4ee4ccd43f48740ff2edb9735d69616c3b51a4c82e2c715b3",
+        "auto-resume": "742efd4875813ac4ee4ccd43f48740ff2edb9735d69616c3b51a4c82e2c715b3"
+      }
+    },
+    "loopWatchCommit": "ea17943",
+    "archiveSha256": "0396fa8ac366a558e5ca109010a162914bc9fb8401f5496a461fb7c19cdbb9f3",
+    "nodeTestsPassed": 60,
+    "packagedRecoveryTestsPassed": 6
+  }
+}
