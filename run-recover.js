@@ -60,9 +60,11 @@ export async function readRecoveryPlan(path) {
   const verifyReserveMs = plan.verifyReserveMs == null || plan.verifyReserveMs === 0
     ? 0 : timeout(plan.verifyReserveMs, 0, "verifyReserveMs")
   const idleTimeoutMs = plan.idleTimeoutMs == null ? null : timeout(plan.idleTimeoutMs, null, "idleTimeoutMs")
+  const modelProgress = optionalFlag(plan.modelProgress, "modelProgress")
   if (idleTimeoutMs === null && plan.idleStartupTimeoutMs != null) {
     throw new Error("idleStartupTimeoutMs requires idleTimeoutMs.")
   }
+  if (modelProgress && idleTimeoutMs === null) throw new Error("modelProgress requires idleTimeoutMs.")
   if (verifyReserveMs >= timeoutMs || verifyReserveMs > verifyTimeoutMs) {
     throw new Error("verifyReserveMs must be below timeoutMs and at most verifyTimeoutMs.")
   }
@@ -71,7 +73,7 @@ export async function readRecoveryPlan(path) {
     retry: plan.recoveryArgv == null ? initial : argv(plan.recoveryArgv, "recoveryArgv", true),
     fallback: plan.fallbackArgv == null ? null : argv(plan.fallbackArgv, "fallbackArgv", true),
     verify: argv(plan.verify, "verify"), stopOn: [...new Set(stopOn)],
-    timeoutMs, verifyTimeoutMs, verifyReserveMs, idleTimeoutMs,
+    timeoutMs, verifyTimeoutMs, verifyReserveMs, idleTimeoutMs, modelProgress,
     idleStartupTimeoutMs: idleTimeoutMs == null ? null : timeout(plan.idleStartupTimeoutMs, idleTimeoutMs, "idleStartupTimeoutMs"),
     liveVerifyIntervalMs: plan.liveVerifyIntervalMs == null
       ? null : timeout(plan.liveVerifyIntervalMs, null, "liveVerifyIntervalMs"),
@@ -215,6 +217,7 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
       report = await guard(expandArguments(command, { ...variables, prompt, session }), {
         agent: plan.agent, stopOn: plan.stopOn, cwd, signal, timeoutMs: attemptTime, onFinding,
         idleTimeoutMs: plan.idleTimeoutMs, idleStartupTimeoutMs: plan.idleStartupTimeoutMs,
+        modelProgress: plan.modelProgress,
         onFileChange: live?.onFileChange,
         onSession: plan.resume && phase === "initial" ? (id) => { observedSession ??= id } : undefined,
       })
@@ -263,5 +266,6 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
   return { reportType: "loop-watch-recovery", version: 1, agent: plan.agent, outcome, attempts,
     timeoutMs: plan.timeoutMs, verifyReserveMs: plan.verifyReserveMs, durationMs: Math.round(performance.now() - started),
     ...(plan.idleTimeoutMs ? { idleTimeoutMs: plan.idleTimeoutMs, idleStartupTimeoutMs: plan.idleStartupTimeoutMs } : {}),
+    ...(plan.modelProgress ? { modelProgress: true } : {}),
   }
 }

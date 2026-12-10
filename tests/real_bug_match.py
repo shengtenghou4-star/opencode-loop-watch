@@ -11,6 +11,8 @@ import json
 import os
 from pathlib import Path
 import re
+from secrets import token_hex
+from select import select
 import socket
 import subprocess
 import sys
@@ -117,7 +119,41 @@ def line_edit(arguments, workspace):
     }}
 
 
-def local_action(origin, data, workspace, line_edits, first_chunk_only, inspect_first):
+class ClientClosed(Exception):
+    pass
+
+
+def read_local_action_stream(response, first_chunk_only, on_progress):
+    parts = []
+    processed = 0
+    usage = {}
+    for line in response:
+        if line.strip() == b"data: [DONE]":
+            return "".join(parts), usage
+        if not line.startswith(b"data: {"):
+            continue
+        chunk = json.loads(line[6:])
+        if chunk.get("usage"):
+            usage = chunk["usage"]
+        current = (chunk.get("prompt_progress") or {}).get("processed", 0)
+        generated = False
+        for choice in chunk.get("choices", []):
+            delta = choice.get("delta", {})
+            fragment = delta.get("content") or delta.get("reasoning_content")
+            generated = generated or bool(fragment)
+            if fragment and first_chunk_only:
+                if on_progress:
+                    on_progress()
+                return fragment, usage
+            if delta.get("content"):
+                parts.append(delta["content"])
+        if on_progress and (current > processed or generated):
+            on_progress()
+        processed = max(processed, current)
+    raise ValueError("The model stream ended without a terminal event")
+
+
+def local_action(origin, data, workspace, line_edits, first_chunk_only, inspect_first, on_progress=None):
     """Use a JSON grammar for the local model's action and forward that action to OpenCode."""
     functions = {tool["function"]["name"]: tool["function"]["parameters"] for tool in data["tools"]
                  if tool.get("function", {}).get("name") in {"read", "grep", "glob", "edit", "write"}}
@@ -160,21 +196,20 @@ def local_action(origin, data, workspace, line_edits, first_chunk_only, inspect_
         "chat_template_kwargs": {"enable_thinking": False},
         "response_format": {"type": "json_schema", "json_schema": {"name": "action", "schema": {"anyOf": variants}}},
     }
-    if first_chunk_only:
-        prompt["stream"] = True
+    if first_chunk_only or on_progress:
+        prompt.update(stream=True, return_progress=bool(on_progress), stream_options={"include_usage": True})
     request = Request(origin + "/v1/chat/completions", json.dumps(prompt).encode(), {"Content-Type": "application/json"})
     with urlopen(request, timeout=120) as response:
-        if first_chunk_only:
-            for line in response:
-                if line.startswith(b"data: {"):
-                    for choice in json.loads(line[6:]).get("choices", []):
-                        delta = choice.get("delta", {})
-                        fragment = delta.get("content") or delta.get("reasoning_content")
-                        if fragment:
-                            return {"name": "partial", "arguments": {"status": fragment}}, {}
-            raise ValueError("The model did not emit an opening fragment")
-        result = json.load(response)
-    action = json.loads(result["choices"][0]["message"]["content"])
+        if prompt.get("stream"):
+            content, usage = read_local_action_stream(response, first_chunk_only, on_progress)
+            if first_chunk_only:
+                if not content:
+                    raise ValueError("The model did not emit an opening fragment")
+                return {"name": "partial", "arguments": {"status": content}}, usage
+        else:
+            result = json.load(response)
+            content, usage = result["choices"][0]["message"]["content"], result.get("usage", {})
+    action = json.loads(content)
     for field in ("path", "filePath"):
         path = action["arguments"].get(field)
         if isinstance(path, str):
@@ -182,7 +217,7 @@ def local_action(origin, data, workspace, line_edits, first_chunk_only, inspect_
             action["arguments"][field] = (workspace / path).as_posix()
     if action["name"] == "replace_lines":
         action = line_edit(action["arguments"], workspace)
-    return action, result.get("usage", {})
+    return action, usage
 
 
 def source_hint(case, workspace, numbered=False):
@@ -197,7 +232,7 @@ def source_hint(case, workspace, numbered=False):
     return f"\n\nRelevant existing code from {path}:\n```python\n{source}\n```"
 
 
-def proxy_for(origin, requests, deepseek, minimax, stall_after_tool, trial_done, workspace, local_json, line_edits):
+def proxy_for(origin, requests, deepseek, minimax, stall_after_tool, trial_done, workspace, local_json, line_edits, progress_dir):
     first_stall = Lock()
 
     class Proxy(BaseHTTPRequestHandler):
@@ -205,7 +240,12 @@ def proxy_for(origin, requests, deepseek, minimax, stall_after_tool, trial_done,
             pass
 
         def do_POST(self):
-            if self.path != "/v1/chat/completions":
+            progress_file = None
+            if progress_dir:
+                match = re.fullmatch(r"/attempt/([a-f0-9]{24})/v1/chat/completions", self.path)
+                if match:
+                    progress_file = progress_dir / match[1]
+            if self.path != "/v1/chat/completions" and not (progress_file and progress_file.is_file()):
                 self.send_error(404)
                 return
             data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -217,15 +257,31 @@ def proxy_for(origin, requests, deepseek, minimax, stall_after_tool, trial_done,
                 stall = first_stall.acquire(blocking=False)
             requests.append(request)
             if local_json and work:
+                def report_progress():
+                    try:
+                        closed = select([self.connection], [], [], 0)[0] and not self.connection.recv(1, socket.MSG_PEEK)
+                    except (ConnectionResetError, ConnectionAbortedError):
+                        closed = True
+                    if trial_done.is_set() or closed:
+                        raise ClientClosed
+                    with progress_file.open("ab") as output:
+                        output.write(b"+")
+                    request["providerProgress"] = request.get("providerProgress", 0) + 1
+
                 try:
-                    action, usage = local_action(origin, data, workspace, line_edits, stall, stall_after_tool and not after_tool)
+                    action, usage = local_action(origin, data, workspace, line_edits, stall, stall_after_tool and not after_tool,
+                                                 report_progress if progress_file else None)
                     name, arguments = action["name"], action["arguments"]
+                except ClientClosed:
+                    return
                 except (ValueError, KeyError, TypeError) as error:
                     request["text"] = f"Invalid local model action ({type(error).__name__})"
                     name, arguments, usage = "finish", {"status": request["text"]}, {}
                 except OSError as error:
-                    request["error"] = type(error).__name__
-                    self.send_error(502)
+                    if not trial_done.is_set():
+                        request["error"] = type(error).__name__
+                        with suppress(BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                            self.send_error(502)
                     return
                 request["usage"] = usage
                 base = {"id": f"local-{len(requests)}", "object": "chat.completion.chunk", "created": int(time.time()), "model": MODEL}
@@ -267,7 +323,7 @@ def proxy_for(origin, requests, deepseek, minimax, stall_after_tool, trial_done,
                 data["tool_choice"] = "required"
             if local_json:
                 data["chat_template_kwargs"] = {"enable_thinking": False}
-            forward = Request(origin + self.path, json.dumps(data).encode(), headers)
+            forward = Request(origin + "/v1/chat/completions", json.dumps(data).encode(), headers)
             try:
                 upstream = urlopen(forward, timeout=120)
             except HTTPError as error:
@@ -326,9 +382,12 @@ def run_trial(args, origin, job):
         workspace = scratch / "project"
         snapshot(args.repos / revision["repo"], revision["base"], workspace)
         subprocess.run(["git", "init", "-q", workspace], check=True)
+        progress_dir = scratch / "model-progress" if args.model_progress else None
+        if progress_dir:
+            progress_dir.mkdir()
         with ThreadingHTTPServer(("127.0.0.1", 0),
                                  proxy_for(origin, requests, args.deepseek, args.minimax, stall,
-                                           trial_done, workspace, args.local_tool_json, args.line_edits)) as proxy:
+                                           trial_done, workspace, args.local_tool_json, args.line_edits, progress_dir)) as proxy:
             config = configuration(proxy, args.context // args.jobs, "builtin")
             provider = config["providers"]["fixture"]
             provider["models"][MODEL]["limit"]["output"] = 768
@@ -341,6 +400,8 @@ def run_trial(args, origin, job):
             config["permissions"].extend({"action": name, "resource": "*", "effect": "allow"} for name in ("glob", "grep"))
             env = opencode_env(scratch, config)
             env.update(PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1")
+            if progress_dir:
+                env["LOOP_WATCH_BENCH_PROGRESS_DIR"] = str(progress_dir)
             if system == "auto-resume":
                 config["plugins"].append({"package": instrument_plugin(args.plugin, scratch),
                                           "options": {**FAST_OPTIONS, "debug": True}})
@@ -365,6 +426,8 @@ def run_trial(args, origin, job):
                 if args.resume_session:
                     settings["resumeArgv"] = [*agent, "{{prompt}}", "{{session}}"]
                     settings["fallbackArgv"] = [*agent, "{{prompt}}"]
+                if progress_dir:
+                    settings["modelProgress"] = True
                 plan.write_text(json.dumps(settings), encoding="utf-8")
                 command = [*cli, "recover", str(plan), "--format", "json"]
             else:
@@ -408,6 +471,8 @@ def run_trial(args, origin, job):
             "retryCauses": [attempt["cause"]["kind"] for attempt in report.get("attempts", [])[1:]],
             "continuedSession": any(attempt.get("continuedSession") for attempt in attempts),
             "stallInjected": any(request.get("stallInjected") for request in requests),
+            "providerProgress": sum(request.get("providerProgress", 0) for request in requests),
+            "modelProgressEvents": sum(attempt["execution"].get("inactivity", {}).get("modelProgressEvents", 0) for attempt in attempts),
         }
         (output / "result.json").write_text(json.dumps(row, indent=2), encoding="utf-8")
         print(json.dumps(row), flush=True)
@@ -477,6 +542,7 @@ def main(args):
         "idleTimeoutMs": args.idle_ms, "resumeSession": args.resume_session,
         "stallAfterTool": args.stall_after_tool, "stallHangCases": args.stall_hang_cases,
         "sourceHints": args.source_hints, "structuredLocalActions": args.local_tool_json, "lineEdits": args.line_edits,
+        "modelProgress": args.model_progress,
         "summary": {system: {"verified": sum(row["verified"] for row in trials if row["system"] == system),
                              "attempted": len(cases)} for system in SYSTEMS},
         "trials": trials,
@@ -487,7 +553,17 @@ def main(args):
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--worker"]:
-        sys.exit(worker(*sys.argv[2:]))
+        progress_root = os.environ.get("LOOP_WATCH_BENCH_PROGRESS_DIR")
+        progress_file = None
+        if progress_root:
+            attempt = token_hex(12)
+            progress_file = Path(progress_root) / attempt
+            progress_file.touch(exist_ok=False)
+            worker_config = json.loads(os.environ["OPENCODE_CONFIG_CONTENT"])
+            settings = worker_config["providers"]["fixture"]["settings"]
+            settings["baseURL"] = settings["baseURL"].removesuffix("/v1") + f"/attempt/{attempt}/v1"
+            os.environ["OPENCODE_CONFIG_CONTENT"] = json.dumps(worker_config)
+        sys.exit(worker(*sys.argv[2:], progress_file=progress_file))
     parser = argparse.ArgumentParser(description=__doc__)
     for option in ("repos", "opencode", "package", "plugin", "llama", "gguf", "output"):
         parser.add_argument("--" + option, required=option not in ("llama", "gguf"), type=lambda value: Path(value).resolve())
@@ -510,11 +586,14 @@ if __name__ == "__main__":
     parser.add_argument("--local-tool-json", action="store_true", help="Use structured action output with the local model")
     parser.add_argument("--source-hints", action="store_true", help="Include a short excerpt of the buggy file in each prompt")
     parser.add_argument("--line-edits", action="store_true", help="Translate model-selected line ranges into native edit arguments")
+    parser.add_argument("--model-progress", action="store_true", help="Publish genuine local prefill and generation progress")
     parser.add_argument("--stall-after-tool", action="store_true",
                         help="Hold the first model stream requested after a tool result open for up to 75 seconds")
     parser.add_argument("--stall-hang-cases", action="store_true",
                         help="Inject the same controlled stall only in the named historical hang cases")
     args = parser.parse_args()
+    if args.model_progress and (not args.local_tool_json or args.deepseek or args.minimax or args.ark_model):
+        parser.error("--model-progress requires the local structured model adapter")
     if args.ark_model and (args.stall_after_tool or args.stall_hang_cases or not os.environ.get("ARK_API_KEY")):
         parser.error("--ark-model uses ARK_API_KEY and OpenCode's native transport")
     if not args.preflight_only and args.deepseek and not os.environ.get("DEEPSEEK_API_KEY"):

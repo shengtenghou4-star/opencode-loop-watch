@@ -13,10 +13,11 @@ export async function inspectRun(agent, path, onFinding, policy) {
   return report
 }
 
-export async function scanEvents(agent, input, onFinding, policy, { onFileChange, onActivity, onSession } = {}) {
+export async function scanEvents(agent, input, onFinding, policy, { onFileChange, onActivity, onSession, modelProgress } = {}) {
   const lines = createInterface({ input, crlfDelay: Infinity })
   const diagnostics = createRunDiagnostics(agent, policy, onFileChange)
   let ignoredLines = 0
+  let modelUnits = 0
   let line = 0
   for await (const value of lines) {
     line++
@@ -30,6 +31,13 @@ export async function scanEvents(agent, input, onFinding, policy, { onFileChange
     }
     if (typeof raw?.type !== "string") {
       ignoredLines++
+      continue
+    }
+    if (modelProgress && raw.type === "loop-watch.model-progress") {
+      if (Number.isSafeInteger(raw.processed) && raw.processed > modelUnits) {
+        modelUnits = raw.processed
+        onActivity?.("model")
+      }
       continue
     }
     if (onSession && agent === "opencode" && raw.type === "step_start" &&

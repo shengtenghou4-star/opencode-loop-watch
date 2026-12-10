@@ -12,7 +12,7 @@ async function* record(source, file) {
 
 export async function guard(argv, {
   agent, policy = "conservative", stopOn, timeoutMs, idleTimeoutMs, idleStartupTimeoutMs,
-  trace, cwd, signal, onFinding, onFileChange, onSession,
+  trace, cwd, signal, onFinding, onFileChange, onSession, modelProgress,
 }) {
   const file = trace === undefined ? null : await open(trace, "wx", 0o600)
   let diagnostics
@@ -26,7 +26,7 @@ export async function guard(argv, {
           const stopped = !trigger && stopOn.includes(finding.kind) && stop()
           if (stopped) trigger = finding
           onFinding?.(finding, stopped)
-        }, policy, { onActivity, onSession, onFileChange: onFileChange && (() => onFileChange(stop)) })
+        }, policy, { onActivity, onSession, modelProgress, onFileChange: onFileChange && (() => onFileChange(stop)) })
       },
     })
     return {

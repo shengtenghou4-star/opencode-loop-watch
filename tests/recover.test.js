@@ -139,6 +139,50 @@ test("OpenCode recovery continues the first observed session, with a cold fallba
   assert.equal(fallback.report.attempts[2].check.verdict, "passed")
 })
 
+test("advancing model progress keeps a quiet agent alive through a long generation", async (t) => {
+  const script = `
+    const fs = require("node:fs")
+    let processed = 0
+    const timer = setInterval(() => {
+      console.log(JSON.stringify({ type: "loop-watch.model-progress", processed: ++processed }))
+      if (processed === 7) {
+        fs.writeFileSync("checkpoint.txt", "Inputs validated\\n")
+        fs.writeFileSync("answer.json", '{"sum":9}')
+        clearInterval(timer)
+      }
+    }, 150)
+  `
+  const { result, report } = await run(t, "unused", undefined, false, {
+    argv: [process.execPath, "-e", script, "--", "{{prompt}}"],
+    idleTimeoutMs: 500, modelProgress: true,
+  })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(report.attempts[0].execution.status, "exited")
+  assert.equal(report.attempts[0].execution.inactivity.modelProgressEvents, 7)
+  assert.equal(report.attempts.length, 1)
+})
+
+test("a repeated progress count cannot hide a silent model stream from recovery", async (t) => {
+  const script = `
+    require("node:fs").writeFileSync("checkpoint.txt", "Inputs validated\\n")
+    console.log(JSON.stringify({ type: "loop-watch.model-progress", processed: 4 }))
+    setInterval(() => {
+      console.log(JSON.stringify({ type: "loop-watch.model-progress", processed: 4 }))
+      console.log(JSON.stringify({ type: "loop-watch.model-progress", processed: 3 }))
+    }, 80)
+  `
+  const { result, report } = await run(t, "unused", undefined, false, {
+    argv: [process.execPath, "-e", script, "--", "{{prompt}}"],
+    recoveryArgv: [process.execPath, "-e", 'require("node:fs").writeFileSync("answer.json", "{\\"sum\\":9}")', "--", "{{prompt}}"],
+    idleTimeoutMs: 600, idleStartupTimeoutMs: 3_000, modelProgress: true, verifyReserveMs: 1_500,
+  })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(report.attempts[0].execution.status, "idle-timed-out")
+  assert.equal(report.attempts[0].execution.inactivity.modelProgressEvents, 1)
+  assert.equal(report.attempts[1].cause.kind, "idle-timeout")
+  assert.equal(report.outcome, "recovered")
+})
+
 test("a slow start uses its own budget and streamed work refreshes the idle deadline", async (t) => {
   const argv = [process.execPath, "-e", `
     const wait = require("node:timers/promises").setTimeout

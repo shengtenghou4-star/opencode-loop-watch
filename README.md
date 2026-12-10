@@ -22,6 +22,7 @@ The default plan retries once after a confirmed loop with the original task and 
 | `attemptTimeoutMs` | Limit each agent attempt separately and allow recovery if it times out and the check finds incomplete work. |
 | `idleTimeoutMs` | Stop an attempt after this long without supported agent activity. Retry if the verifier finds incomplete work. |
 | `idleStartupTimeoutMs` | Optionally set a separate window before the first work event. Defaults to `idleTimeoutMs`. |
+| `modelProgress` | Accept verified progress counters from a trusted model adapter while an agent is still waiting for a reply. |
 | `resumeArgv` | Continue an observed OpenCode session after a timeout when independent verification finds unfinished work. |
 | `fallbackArgv` | Run one final attempt with a user-selected command after a retry leaves another recovery condition. |
 | `verifyReserveMs` | Shorten the agent's deadline to leave time for its independent verifier inside the total budget. |
@@ -50,6 +51,8 @@ The optional live check stops work once the output passes and then checks it aga
 Inactivity recovery cut median time to acceptance from 17.08 s to 11.02 s in three controlled silent OpenCode trials and completed all three paced runs. Use separate startup and inactivity windows, and let the verifier check saved output before any retry. Try the [offline inactivity demo](examples/recover/idle-plan.json) or see the [comparison with fixed timeouts and Auto Resume](docs/inactivity-recovery.md).
 
 To retain conversation and tool history across an OpenCode restart, configure [session continuation](docs/session-recovery.md).
+
+When a local model adapter buffers its tool arguments, connect its [model progress events](docs/model-progress.md) so the idle timer can see prompt processing and generation.
 
 ## Guard a live run
 

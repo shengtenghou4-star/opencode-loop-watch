@@ -70,9 +70,10 @@ export async function runProcess(argv, {
       return true
     }
     const onIdle = () => stop("idle-timed-out")
-    const markActivity = inactivity && (() => {
+    const markActivity = inactivity && ((source) => {
       if (closed || status !== "exited") return
       inactivity.lastActivityMs = Math.round(performance.now() - started)
+      if (source === "model") inactivity.modelProgressEvents = (inactivity.modelProgressEvents ?? 0) + 1
       if (inactivity.events++ === 0) {
         clearTimeout(idleTimer)
         idleTimer = setTimeout(onIdle, idleTimeoutMs)

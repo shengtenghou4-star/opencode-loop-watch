@@ -13,7 +13,7 @@ from shutil import copytree
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from threading import Thread
+from threading import Event, Lock, Thread
 import time
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
@@ -276,7 +276,33 @@ def verify(workspace, task, include_feedback=False):
         return 2
 
 
-def worker(binary, task, settle_ms, model, prompt, session=None):
+def run_with_model_progress(command, env, progress_file):
+    stop = Event()
+    output = Lock()
+
+    def report():
+        last = 0
+        while not stop.wait(0.2):
+            processed = progress_file.stat().st_size
+            if processed > last:
+                last = processed
+                with output:
+                    print(json.dumps({"type": "loop-watch.model-progress", "processed": processed}), flush=True)
+
+    with subprocess.Popen(command, env=env, stdout=subprocess.PIPE, encoding="utf-8", errors="replace") as child:
+        progress = Thread(target=report, daemon=True)
+        progress.start()
+        try:
+            for line in child.stdout:
+                with output:
+                    print(line, end="", flush=True)
+            return child.wait()
+        finally:
+            stop.set()
+            progress.join()
+
+
+def worker(binary, task, settle_ms, model, prompt, session=None, *, progress_file=None):
     env = {**os.environ, "OPENCODE_PASSWORD": token_urlsafe(24)}
     server = subprocess.Popen([binary, "serve", "--hostname", "127.0.0.1", "--port", "0", "--log-level", "info",
                                "--print-logs"], env=env, stdout=subprocess.PIPE, encoding="utf-8", errors="replace")
@@ -295,8 +321,9 @@ def worker(binary, task, settle_ms, model, prompt, session=None):
         url = address.get(timeout=10)
         resume = ["--session", session] if session else []
         title = ["--title", "Historical bug repair benchmark"] if task == "real-bug" and not session else []
-        result = subprocess.run([binary, "run", "--server", url, "--format", "json", "--model", f"fixture/{model}", *resume, *title, prompt],
-                                env=env)
+        command = [binary, "run", "--server", url, "--format", "json", "--model", f"fixture/{model}", *resume, *title, prompt]
+        exit_code = (run_with_model_progress(command, env, progress_file) if progress_file
+                     else subprocess.run(command, env=env).returncode)
         if task == "late-proof" and Path("answer.json").is_file():
             # Simulate an agent process staying alive after it saved the correct artifact.
             time.sleep(75)
@@ -309,7 +336,7 @@ def worker(binary, task, settle_ms, model, prompt, session=None):
             elif (workspace / "answer.json").is_file():
                 break
             time.sleep(0.1)
-        return result.returncode
+        return exit_code
     finally:
         server.terminate()
         server.wait(timeout=5)
