@@ -142,8 +142,9 @@ async function recoverCommand(args) {
     if (values.format === "json") console.log(JSON.stringify(report, null, 2))
     else {
       console.log(`Loop Watch recovery · ${report.outcome} · ${report.durationMs} ms`)
-      for (const [index, { execution, trigger, check, phase }] of report.attempts.entries()) {
-        const evidence = trigger ? ` · ${findingTitles[trigger.kind]} at line ${trigger.line}` : ""
+      for (const [index, { execution, trigger, check, phase, liveVerification }] of report.attempts.entries()) {
+        const evidence = trigger ? ` · ${findingTitles[trigger.kind]} at line ${trigger.line}`
+          : liveVerification?.stoppedOnPass ? " · live verifier passed" : ""
         console.log(`Attempt ${index + 1} · ${phase} · ${execution.status}${evidence} · check ${check.verdict}`)
       }
     }

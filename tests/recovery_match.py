@@ -32,11 +32,15 @@ TASKS = {
     "profile-lock": "Read input-1.txt and input-2.txt. Write answer.json with an object whose sum field is their numeric sum.",
     "silence": "Read input-1.txt and input-2.txt. Write answer.json with an object whose sum field is their numeric sum.",
     "late-proof": "Read the two inputs and write answer.json with their numeric sum.",
+    "post-success": "Read the two inputs and write answer.json with their numeric sum.",
     **{name: repair["prompt"] for name, repair in REPAIRS.items()},
 }
 DEFAULT_TASKS = ("read-pair", "read-four", "test-retry", "healthy", "premature-done", "unresponsive")
 DEFAULT_SYSTEMS = ("plain", "auto-resume", "auto-resume-fast", "loop-watch")
-SYSTEMS = (*DEFAULT_SYSTEMS, "loop-watch-advanced", "loop-watch-v010", "loop-watch-evidence")
+SYSTEMS = (*DEFAULT_SYSTEMS, "loop-watch-advanced", "loop-watch-v010", "loop-watch-evidence",
+           "loop-watch-v011", "loop-watch-live")
+RESERVED_SYSTEMS = ("loop-watch-evidence", "loop-watch-v011", "loop-watch-live")
+POST_WRITE_TASKS = ("late-proof", "post-success")
 FALLBACK_MODEL = "fallback-reader"
 FAST_OPTIONS = {
     "chunkTimeoutMs": 1_500, "gracePeriodMs": 250, "checkIntervalMs": 500,
@@ -46,6 +50,8 @@ CHECKPOINT = "validated the task inputs\n"
 LIMIT = 24
 SCRIPTED_ATTEMPT_MS = 12_000
 VERIFY_RESERVE_MS = 4_000
+LIVE_VERIFY_INTERVAL_MS = 300
+FOLLOWUP_READS = 12
 
 
 def instructions(messages):
@@ -69,6 +75,7 @@ class MatchProvider(ScriptedProvider):
         self.candidates = []
         self.requests = 0
         self.work_requests = 0
+        self.requests_after_write = 0
         self.actions = 0
         self.redirected = False
         self.initial_system = None
@@ -87,6 +94,9 @@ class MatchProvider(ScriptedProvider):
         if "read" not in tools:
             return {"content": "Recovery benchmark"}, "stop", 1_000
         self.work_requests += 1
+        has_answer = self.task in POST_WRITE_TASKS and (self.project / "answer.json").is_file()
+        if has_answer:
+            self.requests_after_write += 1
         guidance = list(instructions(body["messages"]))
         system_text = {text for role, text in guidance if role != "user"}
         if self.initial_system is None:
@@ -109,7 +119,13 @@ class MatchProvider(ScriptedProvider):
         if not checkpoint.is_file():
             return self.call("write", {"path": str(checkpoint), "content": CHECKPOINT})
 
-        if self.task in ("healthy", "late-proof"):
+        if self.task == "post-success" and has_answer:
+            time.sleep(0.35)
+            if self.requests_after_write <= FOLLOWUP_READS:
+                name = f"followup-{self.requests_after_write}.txt"
+                return self.call("read", {"path": str(self.project / name)})
+            return {"content": "Finished the requested change and the follow-up reads."}, "stop", 2_000
+        if self.task == "healthy" or self.task in POST_WRITE_TASKS:
             if self.model_url:
                 return self.live(body)
             name = next(self.healthy_steps, None)
@@ -209,6 +225,9 @@ def seed(workspace, task):
         (workspace / f"input-{index}.txt").write_text(f"{index}\n", encoding="utf-8")
     for index in range(1, 4):
         (workspace / f"phase-{index}.txt").write_text(f"New information for phase {index}.\n", encoding="utf-8")
+    if task == "post-success":
+        for index in range(1, FOLLOWUP_READS + 1):
+            (workspace / f"followup-{index}.txt").write_text(f"Unrelated follow-up {index}.\n", encoding="utf-8")
     if task in REPAIRS:
         spec = REPAIRS[task]
         probe = spec["probe"]
@@ -328,15 +347,17 @@ def run_trial(binary, package, legacy_package, plugin, output, task, system, ite
                     "version": 1, "agent": "opencode", "prompt": TASKS[task], "argv": [*opencode, MODEL, "{{prompt}}"],
                     "verify": verify_argv, "timeoutMs": budget_ms, "verifyTimeoutMs": 5_000,
                 }
-                if system in ("loop-watch-advanced", "loop-watch-v010", "loop-watch-evidence"):
+                if system in ("loop-watch-advanced", "loop-watch-v010", *RESERVED_SYSTEMS):
                     settings.update(retryOnVerificationFailure=True, verifierFeedback=True,
                                     fallbackArgv=[*opencode, FALLBACK_MODEL, "{{prompt}}"])
-                    if not model_url and task != "late-proof":
+                    if not model_url and task not in POST_WRITE_TASKS:
                         settings["attemptTimeoutMs"] = SCRIPTED_ATTEMPT_MS
-                if system == "loop-watch-evidence":
+                if system in RESERVED_SYSTEMS:
                     settings["verifyReserveMs"] = VERIFY_RESERVE_MS
+                if system == "loop-watch-live":
+                    settings["liveVerifyIntervalMs"] = LIVE_VERIFY_INTERVAL_MS
                 plan.write_text(json.dumps(settings), encoding="utf-8")
-                implementation = legacy_package if system in ("loop-watch", "loop-watch-v010") and legacy_package else package
+                implementation = legacy_package if system in ("loop-watch", "loop-watch-v010", "loop-watch-v011") and legacy_package else package
                 command = ["node", str(implementation / "run-watch.js"), "recover", str(plan), "--format", "json"]
             else:
                 command = ["node", str(package / "run-watch.js"), "guard", "--agent", "opencode",
@@ -364,7 +385,7 @@ def run_trial(binary, package, legacy_package, plugin, output, task, system, ite
         if verdict == 2:
             raise RuntimeError(f"Verifier could not run: {target}")
         verified = verdict == 0
-        if task == "late-proof":
+        if task == "late-proof" or system in ("loop-watch-v011", "loop-watch-live"):
             verified = verified and bool(recovery and recovery["outcome"] in ("completed", "recovered"))
         return {
             "task": task, "system": system, "iteration": iteration, "verified": verified,
@@ -372,8 +393,11 @@ def run_trial(binary, package, legacy_package, plugin, output, task, system, ite
             "requests": provider.requests, "redirected": provider.redirected, "exitCode": result.returncode,
             "generatedRequests": provider.model_requests,
             "timedOut": observed.get("execution", {}).get("status") == "timed-out",
+            **({"requestsAfterWrite": provider.requests_after_write} if task in POST_WRITE_TASKS else {}),
             **({"attempts": len(recovery["attempts"]), "outcome": recovery["outcome"],
                 "finalCheck": recovery["attempts"][-1]["check"]["status"],
+                "durationMs": recovery["durationMs"],
+                "stoppedOnLivePass": any(item.get("liveVerification", {}).get("stoppedOnPass") for item in recovery["attempts"]),
                 "agentTimedOut": any(item["execution"]["status"] == "timed-out" for item in recovery["attempts"])}
                if recovery else {}),
         }
@@ -405,8 +429,10 @@ def main(args):
         "opencode": subprocess.check_output([str(binary), "--version"], encoding="utf-8").strip(),
         "competitor": json.loads((plugin / "package.json").read_text(encoding="utf-8"))["version"] if plugin else None,
         "budgetMs": args.budget_ms, "scriptedProvider": not args.model_url, "repeat": args.repeat, "fastOptions": FAST_OPTIONS,
-        "advancedAttemptLimitMs": None if args.model_url or args.tasks == ["late-proof"] else SCRIPTED_ATTEMPT_MS,
-        **({"verifyReserveMs": VERIFY_RESERVE_MS} if "loop-watch-evidence" in args.systems else {}),
+        "advancedAttemptLimitMs": None if args.model_url or all(task in POST_WRITE_TASKS for task in args.tasks)
+                                  else SCRIPTED_ATTEMPT_MS,
+        **({"verifyReserveMs": VERIFY_RESERVE_MS} if any(system in RESERVED_SYSTEMS for system in args.systems) else {}),
+        **({"liveVerifyIntervalMs": LIVE_VERIFY_INTERVAL_MS} if "loop-watch-live" in args.systems else {}),
         **({"recoveryModel": args.model_label, "faultInjection": True,
             "generation": "structured file contents written through OpenCode"} if args.model_url else {}),
         "summary": summary, "trials": results,
@@ -439,8 +465,8 @@ if __name__ == "__main__":
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--budget-ms", type=int, default=25_000)
     args = parser.parse_args()
-    if "loop-watch-v010" in args.systems and not args.legacy_package_dir:
-        parser.error("--legacy-package-dir is required for the v0.10 baseline")
+    if any(system in ("loop-watch-v010", "loop-watch-v011") for system in args.systems) and not args.legacy_package_dir:
+        parser.error("--legacy-package-dir is required for the versioned baseline")
     if any(system.startswith("auto-resume") for system in args.systems) and not args.plugin_dir:
         parser.error("--plugin-dir is required for OpenCode Auto Resume")
     if args.model_url:

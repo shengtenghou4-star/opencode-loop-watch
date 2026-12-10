@@ -45,7 +45,7 @@ function repeatedCycle(window) {
   return 0
 }
 
-export function createRunDiagnostics(agent, policy = "standard") {
+export function createRunDiagnostics(agent, policy = "standard", onFileChange) {
   const adapt = agent === "claude" ? createClaudeAdapter() : adapters[agent]
   const conservative = policy === "conservative"
   const findings = []
@@ -108,7 +108,10 @@ export function createRunDiagnostics(agent, policy = "standard") {
     }
     if (event.kind === "start" || event.kind === "edit") {
       reset()
-      if (event.kind === "edit") activity.fileChanges++
+      if (event.kind === "edit") {
+        activity.fileChanges++
+        onFileChange?.()
+      }
       if (event.kind === "start") status = "unknown"
     }
     if (event.kind === "finish") {

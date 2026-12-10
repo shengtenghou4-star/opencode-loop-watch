@@ -16,8 +16,16 @@ function stopTree(child) {
     const killer = spawn(join(systemRoot, "System32", "taskkill.exe"), ["/PID", String(child.pid), "/T", "/F"], {
       stdio: "ignore", windowsHide: true,
     })
-    killer.once("error", () => child.kill("SIGKILL"))
-    killer.once("exit", (code) => { if (code !== 0) child.kill("SIGKILL") })
+    return new Promise((resolve) => {
+      killer.once("error", () => {
+        child.kill("SIGKILL")
+        resolve()
+      })
+      killer.once("close", (code) => {
+        if (code !== 0) child.kill("SIGKILL")
+        resolve()
+      })
+    })
   } else {
     try {
       process.kill(-child.pid, "SIGKILL")
@@ -27,7 +35,7 @@ function stopTree(child) {
   }
 }
 
-export async function runProcess(argv, { cwd, env, stdout, stderr, timeoutMs, signal, consumeStdout }) {
+export async function runProcess(argv, { cwd, env, stdout, stderr, timeoutMs, signal, consumeStdout, quietStderr }) {
   const started = performance.now()
   let output
   let errors
@@ -36,19 +44,21 @@ export async function runProcess(argv, { cwd, env, stdout, stderr, timeoutMs, si
     if (stderr) errors = await open(stderr, "wx")
     if (signal?.aborted) return { status: "canceled", exitCode: null, durationMs: 0 }
     const child = spawn(argv[0], argv.slice(1), {
-      cwd, env, stdio: ["ignore", output?.fd ?? (consumeStdout ? "pipe" : "ignore"), errors?.fd ?? "inherit"],
+      cwd, env,
+      stdio: ["ignore", output?.fd ?? (consumeStdout ? "pipe" : "ignore"), errors?.fd ?? (quietStderr ? "ignore" : "inherit")],
       detached: !windows, windowsHide: true,
     })
     let status = "exited"
     let launchError
     let closed = false
+    let stopping
     const stop = (reason) => {
       if (closed || status !== "exited" || !child.pid) return false
       if (child.exitCode !== null || child.signalCode !== null) {
         if (reason === "stopped") return false
         child.stdout?.destroy()
       } else {
-        stopTree(child)
+        stopping = stopTree(child)
       }
       status = reason
       return true
@@ -82,6 +92,8 @@ export async function runProcess(argv, { cwd, env, stdout, stderr, timeoutMs, si
       const result = await finished
       if (error.code === "ERR_STREAM_PREMATURE_CLOSE" && ["timed-out", "canceled"].includes(result.status)) return result
       throw error
+    } finally {
+      await stopping
     }
   } finally {
     await Promise.all([output?.close(), errors?.close()])

@@ -101,6 +101,104 @@ test("reserve verifies a correct artifact even when its agent keeps running", as
   assert.equal(report.attempts[0].check.verdict, "passed")
 })
 
+const liveOptions = { liveVerifyIntervalMs: 100, verifyReserveMs: 1_500 }
+const writeFixture = `
+  const fs = require("node:fs")
+  function write(sum) {
+    fs.writeFileSync("answer.json", JSON.stringify({ sum }))
+    console.log(JSON.stringify({ type: "tool_use", part: {
+      tool: "write", state: { status: "completed", input: { path: "answer.json" } },
+    } }))
+  }
+  async function until(path) {
+    while (!fs.existsSync(path)) await require("node:timers/promises").setTimeout(25)
+  }
+  function hang() { setInterval(() => {}, 60_000) }
+`
+
+test("live verification waits for a later edit when the first output is incomplete", async (t) => {
+  const argv = [process.execPath, "-e", writeFixture + `
+    ;(async () => {
+      write(0)
+      await until("saw-partial.txt")
+      write(9)
+      hang()
+    })()
+  `, "--", "{{prompt}}"]
+  const verify = [process.execPath, "-e", `
+    const fs = require("node:fs")
+    if (JSON.parse(fs.readFileSync("answer.json")).sum !== 9) {
+      fs.writeFileSync("saw-partial.txt", "")
+      process.exitCode = 1
+    }
+  `]
+  const { result, report } = await run(t, "unused", verify, false, { ...liveOptions, argv })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(report.outcome, "completed")
+  assert.deepEqual(report.attempts[0].liveVerification, { checks: 2, stoppedOnPass: true })
+  assert.equal(report.attempts[0].execution.status, "stopped")
+  assert.equal(report.attempts[0].trigger, null)
+  assert.equal(report.attempts[0].check.verdict, "passed")
+})
+
+test("a live pass cannot accept an artifact overwritten before shutdown", async (t) => {
+  const argv = [process.execPath, "-e", writeFixture + `
+    ;(async () => {
+      write(9)
+      if (process.argv[1].includes("Continue this task")) return
+      await until("saw-good.txt")
+      write(0)
+      fs.writeFileSync("rewritten.txt", "")
+      hang()
+    })()
+  `, "--", "{{prompt}}"]
+  const verify = [process.execPath, "-e", writeFixture + `
+    ;(async () => {
+      const accepted = JSON.parse(fs.readFileSync("answer.json")).sum === 9
+      if (accepted && !fs.existsSync("saw-good.txt")) {
+        fs.writeFileSync("saw-good.txt", "")
+        await until("rewritten.txt")
+      }
+      process.exitCode = accepted ? 0 : 1
+    })()
+  `]
+  const { result, report } = await run(t, "unused", verify, false, {
+    ...liveOptions, argv, retryOnVerificationFailure: true,
+  })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(report.outcome, "recovered")
+  assert.deepEqual(report.attempts[0].liveVerification, { checks: 1, stoppedOnPass: true })
+  assert.equal(report.attempts[1].cause.kind, "verification-failed")
+  assert.deepEqual(report.attempts.map(({ check }) => check.verdict), ["failed", "passed"])
+})
+
+test("an agent exit cancels its running probe before the final verifier starts", async (t) => {
+  const argv = [process.execPath, "-e", writeFixture + `
+    write(9)
+    until("probe.pid")
+  `, "--", "{{prompt}}"]
+  const verify = [process.execPath, "-e", writeFixture + `
+    if (!fs.existsSync("probe.pid")) {
+      fs.writeFileSync("new.pid", String(process.pid))
+      fs.renameSync("new.pid", "probe.pid")
+      hang()
+    } else {
+      const pid = Number(fs.readFileSync("probe.pid", "utf8"))
+      try {
+        process.kill(pid, 0)
+        process.exitCode = 1
+      } catch (error) {
+        process.exitCode = error.code === "ESRCH" ? 0 : 2
+      }
+    }
+  `]
+  const { result, report } = await run(t, "unused", verify, false, { ...liveOptions, argv })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(report.attempts[0].execution.status, "exited")
+  assert.deepEqual(report.attempts[0].liveVerification, { checks: 1, stoppedOnPass: false })
+  assert.equal(report.attempts[0].check.verdict, "passed")
+})
+
 test("passes structured observations to recovery without including them in the report", async (t) => {
   const verify = [process.execPath, "-e", `
     if (!require("node:fs").existsSync("answer.json")) {

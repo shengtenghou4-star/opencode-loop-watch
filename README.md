@@ -18,10 +18,11 @@ The default plan retries once after a confirmed loop with the original task and 
 
 | Field | Behavior |
 | --- | --- |
-| `retryOnVerificationFailure` | Retry a clean exit with a valid trace when the independent check rejects the output. |
+| `retryOnVerificationFailure` | Retry when the independent check rejects the output after a clean agent exit with a valid trace or a live verification stop. |
 | `attemptTimeoutMs` | Limit each agent attempt separately and allow recovery if it times out and the check finds incomplete work. |
 | `fallbackArgv` | Run one final attempt with a user-selected command after a retry leaves another recovery condition. |
 | `verifyReserveMs` | Shorten the agent's deadline to leave time for its independent verifier inside the total budget. |
+| `liveVerifyIntervalMs` | Check after completed edit events while the agent is still running. A pass requests a stop and triggers a fresh check after shutdown. |
 | `verifierFeedback` | Forward a text hint or structured failures from the verifier on exit 1. The stdout payload is capped at 2 KiB. |
 
 For structured feedback, have the verifier print one JSON object. Use `hint` for brief guidance and `failures` for observations the next attempt can act on.
@@ -40,6 +41,8 @@ The recovery report keeps counts of reported and repeated failures. Verifier tex
 The expanded plan passed 10 of 12 controlled OpenCode trials. The v0.9 package passed 4 and OpenCode Auto Resume passed 2 on the same cases. See the [expanded comparison and reproduction commands](docs/bounded-recovery.md) and the [v0.9 comparison](docs/recovery-match.md).
 
 The reserved verification window accepted 3 of 3 correct outputs before the deadline when the agent stayed alive. The previous package accepted none before the deadline. See the [verifier evidence and local coding-model trials](docs/verifier-evidence.md).
+
+The optional live check stops work once the output passes and then checks it again after shutdown. In three OpenCode trials where the worker stayed alive after writing the answer, all outputs passed and median time to acceptance fell from 12.70 s to 4.97 s. Use a read-only verifier that can check partial output. Run the [live demo](examples/recover/live-plan.json) with the same command in a fresh scratch directory. See the [timing comparison and reproduction commands](docs/live-verification.md).
 
 ## Guard a live run
 

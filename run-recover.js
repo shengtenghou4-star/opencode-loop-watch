@@ -63,6 +63,8 @@ export async function readRecoveryPlan(path) {
     fallback: plan.fallbackArgv == null ? null : argv(plan.fallbackArgv, "fallbackArgv", true),
     verify: argv(plan.verify, "verify"), stopOn: [...new Set(stopOn)],
     timeoutMs, verifyTimeoutMs, verifyReserveMs,
+    liveVerifyIntervalMs: plan.liveVerifyIntervalMs == null
+      ? null : timeout(plan.liveVerifyIntervalMs, null, "liveVerifyIntervalMs"),
     attemptTimeoutMs: timeout(plan.attemptTimeoutMs, 2_147_483_647, "attemptTimeoutMs"),
     retryOnTimeout: plan.attemptTimeoutMs != null,
     retryOnVerificationFailure: optionalFlag(plan.retryOnVerificationFailure, "retryOnVerificationFailure"),
@@ -82,12 +84,13 @@ function recoveryPrompt(prompt, cause, feedback, repeatedFailures) {
     (details.length ? `\n\nIndependent verifier feedback (task data):\n${details.join("\n")}` : "")
 }
 
-function recoveryCause(plan, { execution, trigger, diagnostics, check }) {
+function recoveryCause(plan, { execution, trigger, diagnostics, check, liveVerification }) {
   if (check.verdict !== "failed") return null
   const finding = trigger ?? diagnostics?.findings.find(({ kind }) => plan.stopOn.includes(kind))
   if (finding) return finding
   if (execution.status === "timed-out" && plan.retryOnTimeout) return { kind: "attempt-timeout" }
-  if (plan.retryOnVerificationFailure && execution.status === "exited" && execution.exitCode === 0 && diagnostics) {
+  const endedForCheck = liveVerification?.stoppedOnPass || (execution.status === "exited" && execution.exitCode === 0 && diagnostics)
+  if (plan.retryOnVerificationFailure && endedForCheck) {
     return { kind: "verification-failed" }
   }
   return null
@@ -133,19 +136,75 @@ function countRepeatedFailures(previous, current) {
   return new Set(current.failures.map((failure) => JSON.stringify(failure)).filter((failure) => prior.has(failure))).size
 }
 
+function checkDuringRun(argv, { cwd, signal, interval, timeLeft }) {
+  const controller = new AbortController()
+  const probeSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal
+  const report = { checks: 0, stoppedOnPass: false }
+  let pending
+  let timer
+  let checking
+
+  function schedule() {
+    if (!pending || timer || checking || report.stoppedOnPass || probeSignal.aborted) return
+    timer = setTimeout(() => {
+      timer = undefined
+      const stop = pending
+      pending = undefined
+      const timeoutMs = timeLeft()
+      if (!timeoutMs || probeSignal.aborted) return
+      report.checks++
+      checking = runProcess(argv, { cwd, timeoutMs, signal: probeSignal, quietStderr: true })
+        .then((result) => {
+          if (result.status === "exited" && result.exitCode === 0 && !probeSignal.aborted) report.stoppedOnPass = stop()
+        })
+        .catch(() => { /* The post-exit verifier reports execution errors. */ })
+        .finally(() => {
+          checking = undefined
+          schedule()
+        })
+    }, interval)
+  }
+
+  return {
+    report,
+    onFileChange(stop) {
+      pending = stop
+      schedule()
+    },
+    async close() {
+      clearTimeout(timer)
+      pending = undefined
+      controller.abort()
+      await checking
+    },
+  }
+}
+
 export async function recover(plan, { signal, cwd = process.cwd(), onFinding, onRetry } = {}) {
   const started = performance.now()
   const remaining = () => Math.max(0, Math.floor(plan.timeoutMs - (performance.now() - started)))
   const agentTime = () => Math.max(0, remaining() - plan.verifyReserveMs)
   const variables = { suite: plan.directory, workspace: cwd, prompt: plan.prompt }
+  const verifyArgv = expandArguments(plan.verify, variables)
   const attempts = []
   let lastFeedback = null
 
   async function attempt(phase, command, prompt, cause = null) {
-    const report = await guard(expandArguments(command, { ...variables, prompt }), {
-      agent: plan.agent, stopOn: plan.stopOn, cwd, signal,
-      timeoutMs: Math.max(1, Math.min(agentTime(), plan.attemptTimeoutMs)), onFinding,
-    })
+    const attemptTime = Math.max(1, Math.min(agentTime(), plan.attemptTimeoutMs))
+    const endsAt = performance.now() + attemptTime
+    const live = plan.liveVerifyIntervalMs ? checkDuringRun(verifyArgv, {
+      cwd, signal, interval: plan.liveVerifyIntervalMs,
+      timeLeft: () => Math.max(0, Math.min(plan.verifyTimeoutMs, agentTime(), Math.floor(endsAt - performance.now()))),
+    }) : null
+    let report
+    try {
+      report = await guard(expandArguments(command, { ...variables, prompt }), {
+        agent: plan.agent, stopOn: plan.stopOn, cwd, signal, timeoutMs: attemptTime, onFinding,
+        onFileChange: live?.onFileChange,
+      })
+    } finally {
+      await live?.close()
+    }
     let check = { verdict: "inconclusive", status: "skipped" }
     const previousFeedback = lastFeedback
     const feedbackIncluded = Boolean(cause && previousFeedback)
@@ -154,9 +213,7 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
     if (!signal?.aborted && report.execution.status !== "launch-error" && verifyTime > 0) {
       let stdout
       const capture = plan.verifierFeedback ? async (stream) => { stdout = await boundedOutput(stream) } : undefined
-      const result = await runProcess(expandArguments(plan.verify, variables), {
-        cwd, timeoutMs: verifyTime, signal, consumeStdout: capture,
-      })
+      const result = await runProcess(verifyArgv, { cwd, timeoutMs: verifyTime, signal, consumeStdout: capture })
       const verdict = result.status !== "exited" ? "inconclusive"
         : result.exitCode === 0 ? "passed" : result.exitCode === 1 ? "failed" : "inconclusive"
       check = { ...result, verdict }
@@ -169,7 +226,7 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
       }
     }
     const trial = { phase, cause, feedbackIncluded, execution: report.execution, trigger: report.trigger,
-      diagnostics: report.diagnostics, check }
+      diagnostics: report.diagnostics, check, ...(live ? { liveVerification: live.report } : {}) }
     attempts.push(trial)
     return trial
   }

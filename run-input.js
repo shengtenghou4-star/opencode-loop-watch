@@ -12,9 +12,9 @@ export async function inspectRun(agent, path, onFinding, policy) {
   return report
 }
 
-export async function scanEvents(agent, input, onFinding, policy) {
+export async function scanEvents(agent, input, onFinding, policy, onFileChange) {
   const lines = createInterface({ input, crlfDelay: Infinity })
-  const diagnostics = createRunDiagnostics(agent, policy)
+  const diagnostics = createRunDiagnostics(agent, policy, onFileChange)
   let ignoredLines = 0
   let line = 0
   for await (const value of lines) {
