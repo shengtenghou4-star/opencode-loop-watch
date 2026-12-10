@@ -67,6 +67,7 @@ export async function readRecoveryPlan(path) {
   const resumeFallbackOnNewFeedback = optionalFlag(plan.resumeFallbackOnNewFeedback, "resumeFallbackOnNewFeedback")
   const resumeEditFirst = optionalFlag(plan.resumeEditFirst, "resumeEditFirst")
   const previewResumedEdits = optionalFlag(plan.previewResumedEdits, "previewResumedEdits")
+  const revisionReserveMs = plan.revisionReserveMs == null ? 0 : timeout(plan.revisionReserveMs, null, "revisionReserveMs")
   if (idleTimeoutMs === null && plan.idleStartupTimeoutMs != null) {
     throw new Error("idleStartupTimeoutMs requires idleTimeoutMs.")
   }
@@ -82,6 +83,9 @@ export async function readRecoveryPlan(path) {
   }
   if (resumeEditFirst && !resume) throw new Error("resumeEditFirst requires resumeArgv.")
   if (previewResumedEdits && !resumeEditFirst) throw new Error("previewResumedEdits requires resumeEditFirst.")
+  if (revisionReserveMs && (!previewResumedEdits || revisionReserveMs >= timeoutMs - verifyReserveMs)) {
+    throw new Error("revisionReserveMs requires previewResumedEdits and must fit within the agent budget.")
+  }
   if (verifyReserveMs >= timeoutMs || verifyReserveMs > verifyTimeoutMs) {
     throw new Error("verifyReserveMs must be below timeoutMs and at most verifyTimeoutMs.")
   }
@@ -91,7 +95,7 @@ export async function readRecoveryPlan(path) {
     fallback: plan.fallbackArgv == null ? null : argv(plan.fallbackArgv, "fallbackArgv", true),
     verify: argv(plan.verify, "verify"), stopOn: [...new Set(stopOn)],
     timeoutMs, verifyTimeoutMs, verifyReserveMs, idleTimeoutMs, modelProgress, modelGenerationIdleMs,
-    resumeOnVerificationFailure, resumeFallbackOnNewFeedback, resumeEditFirst, previewResumedEdits,
+    resumeOnVerificationFailure, resumeFallbackOnNewFeedback, resumeEditFirst, previewResumedEdits, revisionReserveMs,
     idleStartupTimeoutMs: idleTimeoutMs == null ? null : timeout(plan.idleStartupTimeoutMs, idleTimeoutMs, "idleStartupTimeoutMs"),
     liveVerifyIntervalMs: plan.liveVerifyIntervalMs == null
       ? null : timeout(plan.liveVerifyIntervalMs, null, "liveVerifyIntervalMs"),
@@ -247,6 +251,7 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
       if (session) {
         env.LOOP_WATCH_PREVIEW_EDITS = JSON.stringify({
           argv: previewVerify, deadlineMs: Date.now() + attemptTime, timeoutMs: plan.verifyTimeoutMs,
+          ...(plan.revisionReserveMs ? { revisionReserveMs: plan.revisionReserveMs } : {}),
         })
       }
     }
@@ -321,5 +326,6 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
     ...(plan.resumeFallbackOnNewFeedback ? { resumeFallbackOnNewFeedback: true } : {}),
     ...(plan.resumeEditFirst ? { resumeEditFirst: true } : {}),
     ...(plan.previewResumedEdits ? { previewResumedEdits: true } : {}),
+    ...(plan.revisionReserveMs ? { revisionReserveMs: plan.revisionReserveMs } : {}),
   }
 }

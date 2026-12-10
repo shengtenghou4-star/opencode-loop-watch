@@ -1,11 +1,13 @@
 from pathlib import Path
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import sys
 from tempfile import TemporaryDirectory
+from threading import Event, Thread
 import time
 import unittest
 
-from adapters.opencode_resume import revise_resumed_action
-from adapters.preview_edit import preview_edit
+from adapters.opencode_resume import ResumeContext, revise_resumed_action, revision_context
+from adapters.preview_edit import ProposalDeadline, draft_deadline, open_local_completion, preview_edit
 
 
 class PreviewEditTest(unittest.TestCase):
@@ -63,6 +65,60 @@ class PreviewEditTest(unittest.TestCase):
         self.target.write_text("rate = 3\nrate = 3\n")
         self.assertIn("one exact source range", preview_edit(edit, self.workspace, self.contract())["feedback"])
         self.assertEqual(self.target.read_text(), "rate = 3\nrate = 3\n")
+
+    def test_expired_draft_uses_revision_with_current_source_once(self):
+        existing = ResumeContext("long transcript", {}, task="Fix the rate.", feedback="observed 3; expected 7",
+                                 last_target={"path": "demo.py", "oldString": "rate = 3"})
+        events = {}
+        prompts = []
+
+        def revise(prompt, draft, feedback):
+            self.assertIsNone(draft)
+            self.assertIn("cutoff", prompt)
+            focused = revision_context(existing, self.workspace, draft, feedback)
+            self.assertIn("Current source", focused.text)
+            self.assertIn("1: rate = 3", focused.text)
+            self.assertIn("expected 7", focused.text)
+            self.assertNotIn("long transcript", focused.text)
+            prompts.append(prompt)
+            return self.propose("rate = 7")
+
+        selected = revise_resumed_action(None, self.workspace, existing, self.fail, events,
+                                         preview=lambda edit: preview_edit(edit, self.workspace, self.contract()),
+                                         revise=revise)
+        self.assertEqual(selected, self.propose("rate = 7"))
+        self.assertEqual(len(prompts), 1)
+        self.assertEqual(events["previewChecks"][0]["verdict"], "passed")
+
+    def test_reserve_is_kept_inside_the_remaining_attempt(self):
+        contract = {"deadlineMs": 81_000, "revisionReserveMs": 38_000}
+        self.assertEqual(draft_deadline(contract, now_ms=1_000), 43_000)
+        self.assertEqual(draft_deadline(contract, now_ms=65_000), 73_000)
+
+    def test_local_proposal_socket_is_closed_at_the_draft_deadline(self):
+        release = Event()
+
+        class Stall(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.send_response(200)
+                self.end_headers()
+                release.wait(2)
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Stall) as server:
+            Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                now = time.monotonic()
+                with self.assertRaises(ProposalDeadline):
+                    with open_local_completion(f"http://127.0.0.1:{server.server_port}", b"{}", round(time.time() * 1000) + 250) as stream:
+                        stream.readline()
+                self.assertLess(time.monotonic() - now, 1.5)
+            finally:
+                release.set()
+                server.shutdown()
 
 
 if __name__ == "__main__":

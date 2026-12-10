@@ -27,8 +27,8 @@ from fixture import MODEL, configuration, opencode_env
 from recovery_match import FAST_OPTIONS, instrument_plugin, worker
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from adapters.opencode_resume import MAX_MISSING_LINES, retained_context, revise_resumed_action
-from adapters.preview_edit import preview_edit
+from adapters.opencode_resume import MAX_MISSING_LINES, retained_context, revise_resumed_action, revision_context
+from adapters.preview_edit import ProposalDeadline, draft_deadline, open_local_completion, preview_edit
 
 
 CHECKS = Path(__file__).with_name("real_bug_checks.py").resolve()
@@ -160,7 +160,7 @@ def read_local_action_stream(response, first_chunk_only, on_progress):
 
 
 def local_action(origin, data, workspace, line_edits, first_chunk_only, inspect_first, request_log, on_progress=None,
-                 *, context=None, allow_missing=False, correction=None):
+                 *, context=None, allow_missing=False, correction=None, deadline_ms=None):
     """Use a JSON grammar for the local model's action and forward that action to OpenCode."""
     functions = {tool["function"]["name"]: tool["function"]["parameters"] for tool in data["tools"]
                  if tool.get("function", {}).get("name") in {"read", "grep", "glob", "edit", "write"}}
@@ -230,7 +230,8 @@ def local_action(origin, data, workspace, line_edits, first_chunk_only, inspect_
     request_log.setdefault("modelInputCharacters", sum(len(message["content"]) for message in messages))
     request_log["modelCalls"] = request_log.get("modelCalls", 0) + 1
     request = Request(origin + "/v1/chat/completions", serialized, {"Content-Type": "application/json"})
-    with urlopen(request, timeout=120) as response:
+    response_context = open_local_completion(origin, serialized, deadline_ms) if deadline_ms else urlopen(request, timeout=120)
+    with response_context as response:
         if prompt.get("stream"):
             content, usage = read_local_action_stream(response, first_chunk_only, on_progress)
             if first_chunk_only:
@@ -271,6 +272,7 @@ def proxy_for(origin, requests, deepseek, minimax, stall_after_tool, trial_done,
     first_stall = Lock()
     focus_lock = Lock()
     focus_modes = {}
+    draft_cutoffs = {}
 
     class Proxy(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -298,12 +300,19 @@ def proxy_for(origin, requests, deepseek, minimax, stall_after_tool, trial_done,
                 context = None
                 mode = None
                 allow_missing = False
+                contract = None
+                cutoff = None
                 resumed = bool(progress_file and progress_file.with_suffix(".resume-edit").is_file())
                 if resumed:
                     context = retained_context(data["messages"], workspace)
+                    preview_file = progress_file.with_suffix(".preview")
+                    if preview_file.is_file():
+                        contract = json.loads(preview_file.read_text(encoding="utf-8"))
                     with focus_lock:
                         mode = focus_modes.get(progress_file, "edit-or-missing")
                         focus_modes[progress_file] = None
+                        if contract and contract.get("revisionReserveMs"):
+                            cutoff = draft_cutoffs.setdefault(progress_file, draft_deadline(contract))
                     if mode:
                         allow_missing = mode == "edit-or-missing"
                         request["resumeMode"] = mode if context else "no-retained-source"
@@ -332,24 +341,49 @@ def proxy_for(origin, requests, deepseek, minimax, stall_after_tool, trial_done,
 
                 try:
                     progress = report_progress if progress_file else None
-                    action, usage = local_action(origin, data, workspace, line_edits, stall, stall_after_tool and not after_tool,
-                                                 request, progress, context=context if mode else None, allow_missing=allow_missing)
+                    active_deadline = cutoff
+                    usage = {}
+                    try:
+                        action, usage = local_action(origin, data, workspace, line_edits, stall, stall_after_tool and not after_tool,
+                                                     request, progress, context=context if mode else None,
+                                                     allow_missing=allow_missing, deadline_ms=active_deadline)
+                    except ProposalDeadline:
+                        request["draftCutoffReached"] = True
+                        action = None
                     if resumed:
-                        def reask(correction):
+                        def reask(correction, focused=context):
                             nonlocal usage
-                            proposal, next_usage = local_action(origin, data, workspace, line_edits, False, False,
-                                                                request, progress, context=context, correction=correction)
+                            try:
+                                proposal, next_usage = local_action(origin, data, workspace, line_edits, False, False,
+                                                                    request, progress, context=focused, correction=correction,
+                                                                    deadline_ms=active_deadline)
+                            except ProposalDeadline:
+                                phase = "revisionDeadlineReached" if request.get("revisionWindow") else "draftCutoffReached"
+                                request[phase] = True
+                                return None
                             usage = {field: usage.get(field, 0) + next_usage.get(field, 0)
                                      for field in ("prompt_tokens", "completion_tokens")}
                             return proposal
 
-                        preview = None
-                        preview_file = progress_file.with_suffix(".preview")
-                        if preview_file.is_file():
-                            contract = json.loads(preview_file.read_text(encoding="utf-8"))
-                            preview = partial(preview_edit, workspace=workspace, contract=contract,
-                                              env=preview_env, cancelled=client_closed)
-                        action = revise_resumed_action(action, workspace, context, reask, request, preview=preview)
+                        def preview(edit):
+                            stage = {**contract, "deadlineMs": active_deadline or contract["deadlineMs"]}
+                            result = preview_edit(edit, workspace, stage, env=preview_env, cancelled=client_closed)
+                            if cutoff and active_deadline == cutoff and time.time() * 1000 >= cutoff and not client_closed():
+                                result["revisionReady"] = True
+                            return result
+
+                        def revise(correction, edit, feedback):
+                            nonlocal active_deadline
+                            active_deadline = contract["deadlineMs"]
+                            focused = revision_context(context, workspace, edit, feedback)
+                            request["revisionWindow"] = {
+                                "remainingMs": max(0, round(active_deadline - time.time() * 1000)),
+                                "sourceFocused": bool(focused is not None and focused is not context),
+                            }
+                            return reask(correction, focused)
+
+                        action = revise_resumed_action(action, workspace, context, reask, request,
+                                                       preview=preview if contract else None, revise=revise if cutoff else None)
                         if request.get("missingRead") and action["name"] == "read":
                             with focus_lock:
                                 focus_modes[progress_file] = "edit-only"
@@ -523,6 +557,8 @@ def run_trial(args, origin, job):
                     settings["resumeEditFirst"] = True
                 if args.preview_resumed_edits:
                     settings["previewResumedEdits"] = True
+                if args.revision_reserve_ms:
+                    settings["revisionReserveMs"] = args.revision_reserve_ms
                 plan.write_text(json.dumps(settings), encoding="utf-8")
                 command = [*cli, "recover", str(plan), "--format", "json"]
             else:
@@ -574,6 +610,7 @@ def run_trial(args, origin, job):
             "rejectedResumeEdits": sum(len(request.get("rejectedEdits", [])) for request in requests),
             "previewChecks": sum(len(request.get("previewChecks", [])) for request in requests),
             "previewPasses": sum(check["verdict"] == "passed" for request in requests for check in request.get("previewChecks", [])),
+            "usedRevisionWindows": sum("revisionWindow" in request for request in requests),
         }
         (output / "result.json").write_text(json.dumps(row, indent=2), encoding="utf-8")
         print(json.dumps(row), flush=True)
@@ -648,6 +685,7 @@ def main(args):
         "resumeFallbackOnNewFeedback": args.resume_fallback_on_new_feedback,
         "resumeEditFirst": args.resume_edit_first,
         "previewResumedEdits": args.preview_resumed_edits,
+        "revisionReserveMs": args.revision_reserve_ms,
         "summary": {system: {"verified": sum(row["verified"] for row in trials if row["system"] == system),
                              "attempted": len(cases)} for system in SYSTEMS},
         "trials": trials,
@@ -702,6 +740,7 @@ if __name__ == "__main__":
     parser.add_argument("--resume-fallback-on-new-feedback", action="store_true", help="Use the fallback slot for one same-session correction")
     parser.add_argument("--resume-edit-first", action="store_true", help="Prefer an edit from retained source on the first resumed tool turn")
     parser.add_argument("--preview-resumed-edits", action="store_true", help="Use the same verifier on a copy before forwarding resumed edits")
+    parser.add_argument("--revision-reserve-ms", type=int, default=0, help="Reserve resumed repair time for one focused revision")
     parser.add_argument("--stall-after-tool", action="store_true",
                         help="Hold the first model stream requested after a tool result open for up to 75 seconds")
     parser.add_argument("--stall-hang-cases", action="store_true",
@@ -719,6 +758,8 @@ if __name__ == "__main__":
         parser.error("--resume-edit-first requires --resume-session, --model-progress and --line-edits")
     if args.preview_resumed_edits and not args.resume_edit_first:
         parser.error("--preview-resumed-edits requires --resume-edit-first")
+    if args.revision_reserve_ms and (not args.preview_resumed_edits or not 0 < args.revision_reserve_ms < args.budget_ms - args.reserve_ms):
+        parser.error("--revision-reserve-ms requires --preview-resumed-edits and must fit within the agent budget")
     if args.ark_model and (args.stall_after_tool or args.stall_hang_cases or not os.environ.get("ARK_API_KEY")):
         parser.error("--ark-model uses ARK_API_KEY and OpenCode's native transport")
     if not args.preflight_only and args.deepseek and not os.environ.get("DEEPSEEK_API_KEY"):

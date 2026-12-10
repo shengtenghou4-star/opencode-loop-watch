@@ -1,5 +1,7 @@
 """Verify a normalized OpenCode edit in a disposable workspace copy."""
 
+from contextlib import contextmanager, suppress
+from http.client import HTTPConnection, HTTPException
 from itertools import islice
 import json
 import os
@@ -7,11 +9,64 @@ from pathlib import Path
 import re
 import shutil
 import signal
+import socket
 import subprocess
 from tempfile import TemporaryDirectory, TemporaryFile
+from threading import Event, Timer
 import time
+from urllib.parse import urlsplit
 
 from .opencode_resume import workspace_path
+
+
+class ProposalDeadline(Exception):
+    pass
+
+
+def draft_deadline(contract, *, now_ms=None):
+    total = contract["deadlineMs"]
+    now = round(time.time() * 1000) if now_ms is None else now_ms
+    return total - min(contract.get("revisionReserveMs", 0), max(0, total - now) // 2)
+
+
+@contextmanager
+def open_local_completion(origin, data, deadline_ms):
+    """Stop one in-flight local completion without stopping its OpenCode session."""
+    def remaining():
+        return deadline_ms / 1000 - time.time()
+
+    if remaining() <= 0:
+        raise ProposalDeadline
+    address = urlsplit(origin)
+    connection = HTTPConnection(address.hostname, address.port, timeout=remaining())
+    expired = Event()
+    timer = None
+    try:
+        connection.request("POST", "/v1/chat/completions", data, {"Content-Type": "application/json"})
+        stream_socket = connection.sock
+
+        def stop_read():
+            expired.set()
+            with suppress(OSError):
+                stream_socket.shutdown(socket.SHUT_RDWR)
+
+        timer = Timer(max(0, remaining()), stop_read)
+        timer.daemon = True
+        timer.start()
+        with connection.getresponse() as response:
+            if response.status != 200:
+                raise OSError(f"Model returned HTTP {response.status}.")
+            yield response
+        if expired.is_set() or remaining() <= 0:
+            raise ProposalDeadline
+    except (HTTPException, OSError, ValueError) as error:
+        if expired.is_set() or remaining() <= 0:
+            raise ProposalDeadline from error
+        raise
+    finally:
+        if timer:
+            timer.cancel()
+        connection.close()
 
 
 def _copy_filter(directory, names):

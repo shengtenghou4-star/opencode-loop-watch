@@ -25,6 +25,8 @@ During a resumed run, the adapter checks each proposed edit before sending it to
 
 With `previewResumedEdits: true`, the continuation receives a `LOOP_WATCH_PREVIEW_EDITS` contract containing the plan verifier's argument array, its timeout, and the resumed attempt deadline. The [preview helper](../adapters/preview_edit.py) applies the exact edit to a disposable workspace copy and runs the same verifier there. Workspace arguments can use `{{workspace}}`. The copy contains regular project files and directories and omits Git metadata. Failed drafts get one inline correction with their observed counterexample. A timeout or a failed second preview withholds the edit. A passed preview forwards the approved edit for OpenCode to apply and the ordinary verifier still checks the live workspace.
 
+Set `revisionReserveMs` to reserve a part of the resumed attempt for an edit-only revision. The local adapter limits the reservation to half of the time remaining when a resumed worker first requests a model response. It uses the earlier deadline for the draft and its preview, then releases the reserved time for the next edit. A draft that reaches its cutoff hands over the existing verifier evidence. A failed isolated preview hands over its concrete failure together with current numbered source around the edit and relevant reported locations.
+
 The native OpenCode smoke test exercised a silent run after a saved checkpoint. Loop Watch stopped the original process, continued its session in a new worker, and verified the resulting artifact. Run the scripted smoke test with the pinned OpenCode executable.
 
 ```sh

@@ -1,6 +1,6 @@
 """Build the first resumed model request from completed OpenCode tool history."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import json
 import re
 
@@ -9,6 +9,7 @@ MAX_MISSING_LINES = 24
 NUMBERED_LINE = re.compile(r"^(\d+): (.*)$", re.MULTILINE)
 EXCERPT = re.compile(r"Relevant existing code from ([^\r\n]+):\r?\n```[^\r\n]*\r?\n(.*?)\r?\n```", re.DOTALL)
 VERIFIER_FEEDBACK = "\n\nIndependent verifier feedback (task data):\n"
+SOURCE_LOCATION = re.compile(r"([\w./\\-]+\.[\w]+):(\d+)(?!\d)")
 SOURCE_MUTATIONS = {"edit", "write", "replace_lines", "apply_patch", "multiedit"}
 
 
@@ -27,6 +28,9 @@ class ResumeContext:
     text: str
     covered: dict
     failed_edits: set = field(default_factory=set)
+    task: str = ""
+    feedback: str = ""
+    last_target: dict = field(default_factory=dict)
 
     def missing_read(self, arguments, workspace):
         path = workspace_path(workspace, arguments.get("path"))
@@ -58,6 +62,44 @@ def edit_rejection(arguments, workspace, context=None):
     return None
 
 
+def revision_context(context, workspace, edit, feedback):
+    """Give the revision current numbered source near the edit and observed failures."""
+    if not context:
+        return None
+    target = edit or context.last_target
+    locations = [(target.get("path"), target.get("line"), target.get("oldString"))]
+    locations.extend((name, int(line), None) for name, line in SOURCE_LOCATION.findall(feedback)[:3])
+    windows = []
+    for name, line, anchor in locations:
+        path = workspace_path(workspace, name)
+        if path in (None, "."):
+            continue
+        try:
+            source = (workspace / path).read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            continue
+        if anchor and (index := source.find(anchor.replace("\r\n", "\n"))) >= 0:
+            line = source.count("\n", 0, index) + 1
+        lines = source.splitlines()
+        if type(line) is not int or not 1 <= line <= len(lines):
+            continue
+        first = max(1, line - 8)
+        excerpt = "\n".join(f"{number}: {lines[number - 1]}" for number in range(first, min(len(lines), line + 15) + 1))
+        window = f"{path} near line {line}:\n{excerpt[:1400]}"
+        if window not in windows:
+            windows.append(window)
+        if len(windows) == 2:
+            break
+    if not windows:
+        return context
+    source = "\n\n".join(windows)
+    return replace(context, text=(
+        f"Original task:\n{EXCERPT.sub('', context.task).strip()[:1600]}\n\n"
+        f"Current source in the workspace:\n{source}\n\n"
+        f"Independent observations from the preceding attempt:\n{context.feedback[:1400]}"
+    ))
+
+
 def _check_action(action, workspace, context, events):
     name, arguments = action["name"], action["arguments"]
     if name == "read_missing" and context:
@@ -81,15 +123,22 @@ def _check_action(action, workspace, context, events):
     return action, None
 
 
-def revise_resumed_action(action, workspace, context, reask, events, *, preview=None):
+def revise_resumed_action(action, workspace, context, reask, events, *, preview=None, revise=None):
     """Admit one edit only after preview passes, with a bounded inline correction."""
     corrected_action = corrected_preview = False
     failed_drafts = set()
     message = "The revised proposal still did not provide an acceptable source change."
     while True:
+        if action is None:
+            if not revise or corrected_preview:
+                message = "The revision window expired without a complete source edit."
+                break
+            corrected_preview = True
+            action = revise("The first proposal reached its cutoff. Use the existing counterexample and source to make the edit.", None, "")
+            continue
         action, correction = _check_action(action, workspace, context, events)
         if correction:
-            if corrected_action:
+            if corrected_action or (revise and corrected_preview):
                 break
             corrected_action = True
             action = reask(correction)
@@ -110,17 +159,18 @@ def revise_resumed_action(action, workspace, context, reask, events, *, preview=
         events.setdefault("previewChecks", []).append(check)
         if check["verdict"] == "passed":
             return action
-        if check["verdict"] != "failed" or corrected_preview:
+        if (check["verdict"] != "failed" and not (revise and check.get("revisionReady"))) or corrected_preview:
             message = f"The edit was withheld after isolated verification: {check['feedback']}"
             break
         failed_drafts.add(key)
         corrected_preview = True
-        action = reask(
-            f"The draft failed the verifier in an isolated workspace. The original file remains unchanged.\n"
+        correction = (
+            f"The draft did not pass the verifier in an isolated workspace. The original file remains unchanged.\n"
             f"Rejected replacement:\n{edit['newString'][:2400]}\n\n"
             f"Observed verifier feedback:\n{check['feedback']}\n\n"
             "Propose a corrected edit against the original source. Use this counterexample and preserve the task's other requirements."
         )
+        action = revise(correction, edit, check["feedback"]) if revise else reask(correction)
     events["text"] = message
     return {"name": "finish", "arguments": {"status": message}}
 
@@ -132,6 +182,7 @@ def retained_context(messages, workspace):
         return None
 
     calls, evidence, shifted = {}, [], {}
+    last_target = {}
     unverified_edits, failed_edits = set(), set()
     for index, message in enumerate(messages, 1):
         if message.get("role") == "user" and isinstance(message.get("content"), str) and VERIFIER_FEEDBACK in message["content"]:
@@ -159,6 +210,7 @@ def retained_context(messages, workspace):
             if rows:
                 output = "\n".join(f"{line}: {text}" for line, text in rows)
                 evidence.append((index, path, f"Read {path}:\n{output}", {int(line) for line, _ in rows}))
+                last_target = {"path": path, "line": int(rows[len(rows) // 2][0])}
         if name == "edit" and result.startswith("Edited "):
             old, new = arguments.get("oldString"), arguments.get("newString")
             if isinstance(old, str) and isinstance(new, str):
@@ -166,6 +218,7 @@ def retained_context(messages, workspace):
                 if old.count("\n") != new.count("\n"):
                     shifted[path] = index
                 evidence.append((index, path, f"Applied edit in {path}:\nBefore:\n{old[:3000]}\nAfter:\n{new[:3000]}", set()))
+                last_target = {"path": path, "oldString": new}
     if not evidence:
         return None
 
@@ -187,4 +240,5 @@ def retained_context(messages, workspace):
         f"Completed tool results and applied edits, in order:\n{chronological}\n\n"
         f"Latest recovery instruction and verifier observations:\n{users[-1]}"
     )
-    return ResumeContext(text, covered, failed_edits)
+    feedback = users[-1].partition(VERIFIER_FEEDBACK)[2] or users[-1]
+    return ResumeContext(text, covered, failed_edits, users[0], feedback, last_target)
