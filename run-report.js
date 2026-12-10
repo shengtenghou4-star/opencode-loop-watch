@@ -111,3 +111,59 @@ export function htmlComparison(report) {
 <section><h2>Findings and trace lines</h2><div class="table-wrap"><table>${headers}<tbody>${findingRows}</tbody></table></div></section>
 <footer><p>${escape(compareNote)}${sameAgent ? "" : ` ${escape(crossAgentNote)}`}</p></footer>`)
 }
+
+function trialText(trial) {
+  const { check, agent, diagnostics } = trial
+  const result = [check.verdict, `${number(agent.durationMs)} ms`]
+  if (agent.status !== "exited") result.push(`agent ${agent.status}`)
+  else if (agent.exitCode !== 0) result.push(`agent exit ${agent.exitCode}`)
+  if (!diagnostics) result.push("trace unavailable")
+  else if (diagnostics.findings.length) result.push(`${diagnostics.findings.length} finding${diagnostics.findings.length === 1 ? "" : "s"}`)
+  return result.join(" · ")
+}
+
+function benchSummary(report) {
+  const { pairedAttempts, baseline, candidate } = report.summary
+  return [
+    ["Checks passed", `${baseline.passed} of ${pairedAttempts}`, `${candidate.passed} of ${pairedAttempts}`],
+    ["Median agent time", `${number(baseline.medianAgentMs)} ms`, `${number(candidate.medianAgentMs)} ms`],
+    ["Observed file reads", number(baseline.observedFileReads), number(candidate.observedFileReads)],
+    ["Observed input tokens", number(baseline.observedInputTokens), number(candidate.observedInputTokens)],
+    ["Token samples", number(baseline.tokenSamples), number(candidate.tokenSamples)],
+    ["Agent timeouts", number(baseline.timeouts), number(candidate.timeouts)],
+  ]
+}
+
+function pairCounts({ summary }) {
+  return `${summary.pairedAttempts} pairs · ${summary.improved} improved · ${summary.regressed} regressed · ${summary.unchanged} unchanged · ${summary.inconclusive} inconclusive`
+}
+
+export function textBenchmark(report) {
+  const { name, variants, note, pairs } = report
+  return [
+    `Loop Watch benchmark · ${name}`, pairCounts(report),
+    ...(note ? [note] : []),
+    `${variants.baseline.label} → ${variants.candidate.label}`,
+    ...benchSummary(report).map(([label, before, after]) => `${label} · ${before} → ${after}`),
+    ...pairs.map((pair) => `${pair.task} #${pair.trial} · ${pair.outcome} · ${trialText(pair.baseline)} → ${trialText(pair.candidate)}`),
+  ].join("\n")
+}
+
+export function htmlBenchmark(report) {
+  const { name, variants, note, pairs, summary } = report
+  const variant = (key) => `<th scope="col">${escape(variants[key].label)}<br><small>${agentLabels[variants[key].agent]}</small></th>`
+  const row = ([label, ...cells]) => `<tr><th scope="row">${escape(label)}</th>${cells.map((cell) => `<td>${escape(cell)}</td>`).join("")}</tr>`
+  const rows = pairs.map((pair) => {
+    const cell = (trial) => {
+      const evidence = trial.diagnostics?.findings.map((finding) =>
+        `<small>${escape(findingTitles[finding.kind])} (line ${escape(finding.line)})</small>`).join("")
+      return `<td><strong class="${trial.check.verdict}">${escape(trialText(trial))}</strong>${evidence ?? ""}</td>`
+    }
+    return `<tr><th scope="row">${escape(pair.task)} <small>Trial ${pair.trial}</small></th>${cell(pair.baseline)}${cell(pair.candidate)}<td>${escape(pair.outcome)}</td></tr>`
+  }).join("\n")
+  return page(`Loop Watch benchmark · ${name}`, `
+<header><h1>${escape(name)}</h1><p class="${summary.regressed || summary.inconclusive ? "flag" : ""}">${escape(pairCounts(report))}</p>${note ? `<p>${escape(note)}</p>` : ""}</header>
+<section class="comparison"><h2>Results</h2><div class="table-wrap" role="region" aria-label="Benchmark results" tabindex="0"><table><thead><tr><th scope="col">Measure</th>${variant("baseline")}${variant("candidate")}</tr></thead><tbody>${benchSummary(report).map(row).join("\n")}</tbody></table></div></section>
+<section><h2>Individual trials</h2><div class="table-wrap" role="region" aria-label="Individual trials" tabindex="0"><table><thead><tr><th scope="col">Task</th>${variant("baseline")}${variant("candidate")}<th scope="col">Outcome</th></tr></thead><tbody>${rows}</tbody></table></div></section>
+<footer><p>Each run starts from a fresh fixture. Check verdicts come from a separate verifier. Observed activity covers emitted events and may have different scopes across agents.</p></footer>`)
+}

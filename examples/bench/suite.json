@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "name": "Offline benchmark demo",
+  "note": "The included scripted agent demonstrates independent checks and loop diagnostics without a model API.",
+  "repeat": 2,
+  "timeoutMs": 10000,
+  "verifyTimeoutMs": 5000,
+  "variants": {
+    "baseline": {
+      "label": "Baseline",
+      "agent": "opencode",
+      "argv": ["node", "{{suite}}/scripted-agent.js", "baseline", "{{prompt}}"]
+    },
+    "candidate": {
+      "label": "Candidate",
+      "agent": "opencode",
+      "argv": ["node", "{{suite}}/scripted-agent.js", "candidate", "{{prompt}}"]
+    }
+  },
+  "tasks": [
+    { "id": "sum", "fixture": "fixture", "prompt": "sum", "verify": ["node", "{{suite}}/verify.js", "9"] },
+    { "id": "maximum", "fixture": "fixture", "prompt": "maximum", "verify": ["node", "{{suite}}/verify.js", "7"] }
+  ]
+}

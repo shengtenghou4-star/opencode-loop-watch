@@ -1,10 +1,37 @@
 # Loop Watch
 
-See where a coding agent loses progress. Loop Watch watches Codex, OpenCode, and Claude Code command-line runs and exports a shareable report. The OpenCode terminal plugin also warns when repeated reads span automatic context compactions.
+Run the same coding tasks before and after changing an agent, model, or prompt. Loop Watch runs independent checks on the output, diagnoses stalls in Codex, OpenCode, and Claude Code traces, and can fail CI when a previously passing task regresses.
 
-![A Loop Watch report shows two files read three times and the same test failure repeated three times.](demo/run-report.png)
+![OpenCode benchmark with two tasks and four paired trials. The baseline passes two checks and the candidate passes four.](demo/benchmark.png)
 
-This [example report](demo/run-report.html) came from a real OpenCode headless session driven by a scripted model provider.
+The [OpenCode benchmark report](demo/benchmark.html) compares 64K and 96K context on OpenCode v2.4.6. Both settings repair a signed-sum function in both trials. The 64K runs for the other task each make nine reads across three compactions and leave the required output missing. Both 96K runs read each of the three files once and write the expected output. A local scripted provider supplies model responses and token counts. OpenCode executes the tools, and separate commands verify both tasks.
+
+## Run a benchmark
+
+With Node.js 22 or newer, run the bundled example from a source checkout or the extracted package. The demo runs without model credentials or network access.
+
+```sh
+node run-watch.js bench examples/bench/suite.json --fail-on-regression
+node run-watch.js bench examples/bench/suite.json --format html > benchmark.html
+```
+
+Copy the [example suite](examples/bench/suite.json) to set up your own benchmark. Each attempt starts from a fresh copy of the task's fixture. The runner alternates variant order between repeats. Each command runs from the copied workspace with the current user's permissions and the agent's configured sandbox.
+
+| Suite field | Purpose |
+| --- | --- |
+| `variants.baseline`, `variants.candidate` | Display `label`, `agent` (`codex`, `opencode`, or `claude`), executable `argv`, and optional `env` overrides. Send official JSONL events to stdout. |
+| `tasks[]` | Unique `id`, starting `fixture` directory relative to the suite, task `prompt`, and `verify` command as an argv array. Put the verifier beside the suite and have it check the copied workspace. |
+| `repeat`, `timeoutMs`, `verifyTimeoutMs` | Runs per variant and task, agent timeout, and verifier timeout. Defaults are 1, 10 minutes, and 1 minute. |
+
+In argv entries, use `{{suite}}` for the suite directory, `{{workspace}}` for the copied fixture, and `{{prompt}}` for the task prompt. Each populated entry stays one argument. The runner invokes executables directly. On Windows, call `node script.js` explicitly for CLIs installed as npm shims.
+
+A verifier exits 0 to pass, 1 to report incorrect output, or 2 or higher if it cannot evaluate the result. With `--fail-on-regression`, Loop Watch exits 2 if any paired check goes from pass to fail. If there are only inconclusive or non-regressing pairs and at least one is inconclusive, it exits 1. A missing JSONL stream or a verifier that cannot run can make a pair inconclusive. Pass rates, individual verdicts, process timing, and trace findings are available in text, JSON, and standalone HTML. Use `--artifacts ./benchmark-logs` to keep raw agent and verifier logs for replay. Raw logs may contain prompts and tool output.
+
+Reproduce the OpenCode benchmark report using the OpenCode v2.4.6 executable and Python.
+
+```sh
+python tests/smoke_bench.py /path/to/opencode
+```
 
 ## Compare two runs
 
@@ -25,7 +52,7 @@ The [comparison example](demo/comparison.html) uses the same OpenCode task at 64
 
 ## Run diagnostics
 
-The [v0.3.0 Beta release](https://github.com/shengtenghou4-star/opencode-loop-watch/releases/tag/v0.3.0-beta.1) supports Codex and OpenCode diagnostics. Use the current source checkout for Claude Code and run comparisons.
+The [v0.3.0 Beta release](https://github.com/shengtenghou4-star/opencode-loop-watch/releases/tag/v0.3.0-beta.1) supports Codex and OpenCode diagnostics. Use the current source checkout for Claude Code, run comparisons, and paired benchmarks. See an [example run report](demo/run-report.html) from an OpenCode headless session with a scripted provider.
 
 ```sh
 npm exec --offline --yes --package="/path/to/opencode-loop-watch-0.3.0-beta.1.tgz" -- loop-watch --agent opencode run.jsonl
