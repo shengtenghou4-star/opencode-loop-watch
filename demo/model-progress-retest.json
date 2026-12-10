@@ -1,0 +1,607 @@
+{
+  "loopWatchCommit": "89c1c71",
+  "archiveSha256": "f5293c76d875dbee62826991307f85d1d5524372fff4724ca6e1eda26adaa7e2",
+  "settings": {
+    "opencode": "opencode v2.4.6",
+    "loopWatch": "0.15.0-beta.1",
+    "autoResume": "1.2.14",
+    "model": "Qwen3.5-9B-Q4_K_M",
+    "modelSha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+    "budgetMs": 145000,
+    "verifyReserveMs": 8000,
+    "concurrency": 2,
+    "idleTimeoutMs": 34000,
+    "resumeSession": true,
+    "stallAfterTool": false,
+    "stallHangCases": true,
+    "sourceHints": true,
+    "structuredLocalActions": true,
+    "lineEdits": true,
+    "modelProgress": true
+  },
+  "cases": {
+    "pysnooper-3": {
+      "repo": "real-pysnooper",
+      "base": "6e3d797be3fa0a746fb5b1b7c7fea78eb926c208",
+      "fixed": "15555ed760000b049aff8fecc79d29339c1224c3",
+      "preflight": {
+        "buggy": 1,
+        "fixed": 0
+      }
+    },
+    "tqdm-1": {
+      "repo": "real-tqdm",
+      "base": "8cc777fe8401a05d07f2c97e65d15e4460feab88",
+      "fixed": "c0dcf39b046d1b4ff6de14ac99ad9a1b10487512",
+      "preflight": {
+        "buggy": 1,
+        "fixed": 0
+      }
+    },
+    "tqdm-3": {
+      "repo": "real-tqdm",
+      "base": "c2599e3cd6087429f48bae34347ec5d2473c8392",
+      "fixed": "73962a47026dd980ac0758820efc9c41cbf938e0",
+      "preflight": {
+        "buggy": 1,
+        "fixed": 0
+      }
+    },
+    "tqdm-4": {
+      "repo": "real-tqdm",
+      "base": "03b347646492131d889871939b40457d29147216",
+      "fixed": "964dee631d0ed30e2f799b42fc58ba5e73795a08",
+      "preflight": {
+        "buggy": 1,
+        "fixed": 0
+      }
+    },
+    "tqdm-5": {
+      "repo": "real-tqdm",
+      "base": "19b08ab34fdbfa0275bc5cb2430436c724c7e759",
+      "fixed": "4f340697af69b71850aad496387c9c5aa1904136",
+      "preflight": {
+        "buggy": 1,
+        "fixed": 0
+      }
+    },
+    "pysnooper-2": {
+      "repo": "real-pysnooper",
+      "base": "81868cd0ba676035172a2ad493253c8c6ac9b4d4",
+      "fixed": "814abc34a098c1b98cb327105ac396f985d2413e",
+      "preflight": {
+        "buggy": 1,
+        "fixed": 0
+      }
+    },
+    "tqdm-lock-469": {
+      "repo": "real-tqdm",
+      "base": "ff24b84e9a9526b674aa81066d88ed48f0aa4739",
+      "fixed": "86d409303cdb3803b64c7ac96e1ddc6c2100c1b2",
+      "preflight": {
+        "buggy": 1,
+        "fixed": 0
+      }
+    },
+    "tqdm-monitor-527": {
+      "repo": "real-tqdm",
+      "base": "d861caaed8bcd50317bf0c37063d971756992792",
+      "fixed": "4d90744a6b1a503ca23a4416b2ed9509dbcc8068",
+      "preflight": {
+        "buggy": 1,
+        "fixed": 0
+      }
+    },
+    "tqdm-exit-1751": {
+      "repo": "real-tqdm",
+      "base": "59029c37ad6af57df7b49d31c0f48728280ae824",
+      "fixed": "f83290ce32f424e0562d47efe2304cdb90d244d5",
+      "preflight": {
+        "buggy": 1,
+        "fixed": 0
+      }
+    }
+  },
+  "summary": {
+    "loop-watch": {
+      "verified": 3,
+      "attempted": 9,
+      "initialIdleStops": 3,
+      "continuedSessions": 3
+    },
+    "auto-resume": {
+      "verified": 4,
+      "attempted": 9
+    }
+  },
+  "ordinary": {
+    "summary": {
+      "loop-watch": {
+        "verified": 3,
+        "attempted": 6,
+        "initialIdleStops": 0,
+        "continuedSessions": 0
+      },
+      "auto-resume": {
+        "verified": 4,
+        "attempted": 6
+      }
+    },
+    "trials": [
+      {
+        "case": "pysnooper-3",
+        "system": "loop-watch",
+        "verified": true,
+        "durationMs": 76423,
+        "modelRequests": 4,
+        "modelToolCalls": 3,
+        "traceFileChanges": 1,
+        "outcome": "completed",
+        "attempts": 1,
+        "initialStatus": "stopped",
+        "retryCauses": [],
+        "continuedSession": false,
+        "stallInjected": false,
+        "providerProgress": 170,
+        "modelProgressEvents": 165,
+        "tokens": {
+          "prompt_tokens": 3707,
+          "completion_tokens": 159
+        }
+      },
+      {
+        "case": "pysnooper-3",
+        "system": "auto-resume",
+        "verified": true,
+        "durationMs": 90367,
+        "modelRequests": 4,
+        "modelToolCalls": 3,
+        "traceFileChanges": 1,
+        "outcome": null,
+        "attempts": 1,
+        "initialStatus": "exited",
+        "retryCauses": [],
+        "stallInjected": false,
+        "providerProgress": 204,
+        "modelProgressEvents": 0,
+        "tokens": {
+          "prompt_tokens": 6106,
+          "completion_tokens": 191
+        }
+      },
+      {
+        "case": "tqdm-1",
+        "system": "auto-resume",
+        "verified": true,
+        "durationMs": 38135,
+        "modelRequests": 2,
+        "modelToolCalls": 1,
+        "traceFileChanges": 1,
+        "outcome": null,
+        "attempts": 1,
+        "initialStatus": "exited",
+        "retryCauses": [],
+        "stallInjected": false,
+        "providerProgress": 102,
+        "modelProgressEvents": 0,
+        "tokens": {
+          "prompt_tokens": 2220,
+          "completion_tokens": 97
+        }
+      },
+      {
+        "case": "tqdm-1",
+        "system": "loop-watch",
+        "verified": false,
+        "durationMs": 144733,
+        "modelRequests": 6,
+        "modelToolCalls": 4,
+        "traceFileChanges": 2,
+        "outcome": "failed",
+        "attempts": 2,
+        "initialStatus": "exited",
+        "retryCauses": [
+          "verification-failed"
+        ],
+        "continuedSession": false,
+        "stallInjected": false,
+        "providerProgress": 321,
+        "modelProgressEvents": 306,
+        "tokens": {
+          "prompt_tokens": 6057,
+          "completion_tokens": 290
+        }
+      },
+      {
+        "case": "tqdm-3",
+        "system": "loop-watch",
+        "verified": false,
+        "durationMs": 139204,
+        "modelRequests": 7,
+        "modelToolCalls": 5,
+        "traceFileChanges": 0,
+        "outcome": "failed",
+        "attempts": 1,
+        "initialStatus": "timed-out",
+        "retryCauses": [],
+        "continuedSession": false,
+        "stallInjected": false,
+        "providerProgress": 284,
+        "modelProgressEvents": 274,
+        "tokens": {
+          "prompt_tokens": 8475,
+          "completion_tokens": 262
+        }
+      },
+      {
+        "case": "tqdm-3",
+        "system": "auto-resume",
+        "verified": false,
+        "durationMs": 138197,
+        "modelRequests": 7,
+        "modelToolCalls": 5,
+        "traceFileChanges": 0,
+        "outcome": null,
+        "attempts": 1,
+        "initialStatus": "timed-out",
+        "retryCauses": [],
+        "stallInjected": false,
+        "providerProgress": 269,
+        "modelProgressEvents": 0,
+        "tokens": {
+          "prompt_tokens": 9822,
+          "completion_tokens": 246
+        }
+      },
+      {
+        "case": "tqdm-4",
+        "system": "auto-resume",
+        "verified": true,
+        "durationMs": 138084,
+        "modelRequests": 4,
+        "modelToolCalls": 3,
+        "traceFileChanges": 1,
+        "outcome": null,
+        "attempts": 1,
+        "initialStatus": "timed-out",
+        "retryCauses": [],
+        "stallInjected": false,
+        "providerProgress": 268,
+        "modelProgressEvents": 0,
+        "tokens": {
+          "prompt_tokens": 4419,
+          "completion_tokens": 259
+        }
+      },
+      {
+        "case": "tqdm-4",
+        "system": "loop-watch",
+        "verified": true,
+        "durationMs": 114891,
+        "modelRequests": 4,
+        "modelToolCalls": 3,
+        "traceFileChanges": 1,
+        "outcome": "completed",
+        "attempts": 1,
+        "initialStatus": "stopped",
+        "retryCauses": [],
+        "continuedSession": false,
+        "stallInjected": false,
+        "providerProgress": 266,
+        "modelProgressEvents": 258,
+        "tokens": {
+          "prompt_tokens": 3656,
+          "completion_tokens": 256
+        }
+      },
+      {
+        "case": "tqdm-5",
+        "system": "loop-watch",
+        "verified": true,
+        "durationMs": 89771,
+        "modelRequests": 4,
+        "modelToolCalls": 3,
+        "traceFileChanges": 1,
+        "outcome": "completed",
+        "attempts": 1,
+        "initialStatus": "stopped",
+        "retryCauses": [],
+        "continuedSession": false,
+        "stallInjected": false,
+        "providerProgress": 237,
+        "modelProgressEvents": 233,
+        "tokens": {
+          "prompt_tokens": 4653,
+          "completion_tokens": 227
+        }
+      },
+      {
+        "case": "tqdm-5",
+        "system": "auto-resume",
+        "verified": true,
+        "durationMs": 112557,
+        "modelRequests": 5,
+        "modelToolCalls": 4,
+        "traceFileChanges": 1,
+        "outcome": null,
+        "attempts": 1,
+        "initialStatus": "exited",
+        "retryCauses": [],
+        "stallInjected": false,
+        "providerProgress": 307,
+        "modelProgressEvents": 0,
+        "tokens": {
+          "prompt_tokens": 10426,
+          "completion_tokens": 293
+        }
+      },
+      {
+        "case": "pysnooper-2",
+        "system": "auto-resume",
+        "verified": false,
+        "durationMs": 119450,
+        "modelRequests": 6,
+        "modelToolCalls": 5,
+        "traceFileChanges": 1,
+        "outcome": null,
+        "attempts": 1,
+        "initialStatus": "exited",
+        "retryCauses": [],
+        "stallInjected": false,
+        "providerProgress": 313,
+        "modelProgressEvents": 0,
+        "tokens": {
+          "prompt_tokens": 11858,
+          "completion_tokens": 295
+        }
+      },
+      {
+        "case": "pysnooper-2",
+        "system": "loop-watch",
+        "verified": false,
+        "durationMs": 138178,
+        "modelRequests": 6,
+        "modelToolCalls": 5,
+        "traceFileChanges": 1,
+        "outcome": "failed",
+        "attempts": 1,
+        "initialStatus": "timed-out",
+        "retryCauses": [],
+        "continuedSession": false,
+        "stallInjected": false,
+        "providerProgress": 318,
+        "modelProgressEvents": 281,
+        "tokens": {
+          "prompt_tokens": 8201,
+          "completion_tokens": 305
+        }
+      }
+    ]
+  },
+  "injectedStall": {
+    "summary": {
+      "loop-watch": {
+        "verified": 0,
+        "attempted": 3,
+        "initialIdleStops": 3,
+        "continuedSessions": 3
+      },
+      "auto-resume": {
+        "verified": 0,
+        "attempted": 3
+      }
+    },
+    "trials": [
+      {
+        "case": "tqdm-lock-469",
+        "system": "loop-watch",
+        "verified": false,
+        "durationMs": 144457,
+        "modelRequests": 5,
+        "modelToolCalls": 2,
+        "traceFileChanges": 0,
+        "outcome": "failed",
+        "attempts": 2,
+        "initialStatus": "idle-timed-out",
+        "retryCauses": [
+          "idle-timeout"
+        ],
+        "continuedSession": true,
+        "stallInjected": true,
+        "providerProgress": 196,
+        "modelProgressEvents": 146,
+        "tokens": {
+          "prompt_tokens": 3426,
+          "completion_tokens": 93
+        },
+        "lastActivityToInitialStopMs": 34215
+      },
+      {
+        "case": "tqdm-lock-469",
+        "system": "auto-resume",
+        "verified": false,
+        "durationMs": 141019,
+        "modelRequests": 3,
+        "modelToolCalls": 1,
+        "traceFileChanges": 0,
+        "outcome": null,
+        "attempts": 1,
+        "initialStatus": "timed-out",
+        "retryCauses": [],
+        "stallInjected": true,
+        "providerProgress": 124,
+        "modelProgressEvents": 0,
+        "tokens": {
+          "prompt_tokens": 1028,
+          "completion_tokens": 45
+        }
+      },
+      {
+        "case": "tqdm-monitor-527",
+        "system": "auto-resume",
+        "verified": false,
+        "durationMs": 140891,
+        "modelRequests": 3,
+        "modelToolCalls": 1,
+        "traceFileChanges": 0,
+        "outcome": null,
+        "attempts": 1,
+        "initialStatus": "timed-out",
+        "retryCauses": [],
+        "stallInjected": true,
+        "providerProgress": 67,
+        "modelProgressEvents": 0,
+        "tokens": {
+          "prompt_tokens": 1236,
+          "completion_tokens": 42
+        }
+      },
+      {
+        "case": "tqdm-monitor-527",
+        "system": "loop-watch",
+        "verified": false,
+        "durationMs": 145508,
+        "modelRequests": 5,
+        "modelToolCalls": 2,
+        "traceFileChanges": 1,
+        "outcome": "failed",
+        "attempts": 3,
+        "initialStatus": "idle-timed-out",
+        "retryCauses": [
+          "idle-timeout",
+          "verification-failed"
+        ],
+        "continuedSession": true,
+        "stallInjected": true,
+        "providerProgress": 158,
+        "modelProgressEvents": 141,
+        "tokens": {
+          "prompt_tokens": 6258,
+          "completion_tokens": 144
+        },
+        "lastActivityToInitialStopMs": 34220
+      },
+      {
+        "case": "tqdm-exit-1751",
+        "system": "loop-watch",
+        "verified": false,
+        "durationMs": 144649,
+        "modelRequests": 5,
+        "modelToolCalls": 2,
+        "traceFileChanges": 0,
+        "outcome": "failed",
+        "attempts": 2,
+        "initialStatus": "idle-timed-out",
+        "retryCauses": [
+          "idle-timeout"
+        ],
+        "continuedSession": true,
+        "stallInjected": true,
+        "providerProgress": 109,
+        "modelProgressEvents": 86,
+        "tokens": {
+          "prompt_tokens": 3498,
+          "completion_tokens": 87
+        },
+        "lastActivityToInitialStopMs": 34285
+      },
+      {
+        "case": "tqdm-exit-1751",
+        "system": "auto-resume",
+        "verified": false,
+        "durationMs": 141185,
+        "modelRequests": 4,
+        "modelToolCalls": 2,
+        "traceFileChanges": 0,
+        "outcome": null,
+        "attempts": 1,
+        "initialStatus": "timed-out",
+        "retryCauses": [],
+        "stallInjected": true,
+        "providerProgress": 125,
+        "modelProgressEvents": 0,
+        "tokens": {
+          "prompt_tokens": 3425,
+          "completion_tokens": 94
+        }
+      }
+    ]
+  },
+  "previousRun": {
+    "version": "0.14.0-beta.1",
+    "record": "opencode-recovery-retest.json",
+    "ordinary": {
+      "loop-watch": {
+        "verified": 1,
+        "attempted": 6,
+        "initialIdleStops": 4,
+        "continuedSessions": 3
+      },
+      "auto-resume": {
+        "verified": 3,
+        "attempted": 6
+      }
+    },
+    "injectedStall": {
+      "loop-watch": {
+        "verified": 0,
+        "attempted": 3,
+        "initialIdleStops": 3,
+        "continuedSessions": 3
+      },
+      "auto-resume": {
+        "verified": 0,
+        "attempted": 3
+      }
+    }
+  },
+  "ordinaryPairedSuccess": {
+    "autoResumeMinusLoopWatchMs": {
+      "pysnooper-3": 13944,
+      "tqdm-4": 23193,
+      "tqdm-5": 22786
+    },
+    "medianMs": 22786
+  },
+  "packagedProgressSmoke": {
+    "advancing": {
+      "outcome": "completed",
+      "attempts": [
+        {
+          "status": "exited",
+          "exitCode": 0,
+          "durationMs": 1123,
+          "inactivity": {
+            "events": 7,
+            "lastActivityMs": 1105,
+            "modelProgressEvents": 7
+          }
+        }
+      ]
+    },
+    "stalled": {
+      "outcome": "recovered",
+      "attempts": [
+        {
+          "status": "idle-timed-out",
+          "exitCode": 1,
+          "durationMs": 904,
+          "inactivity": {
+            "events": 1,
+            "lastActivityMs": 171,
+            "modelProgressEvents": 1
+          }
+        },
+        {
+          "status": "exited",
+          "exitCode": 0,
+          "durationMs": 141,
+          "inactivity": {
+            "events": 1,
+            "lastActivityMs": 130
+          }
+        }
+      ]
+    }
+  }
+}
