@@ -199,7 +199,8 @@ test("a started model reply uses the shorter idle deadline and resumes with its 
   `, "--", "{{prompt}}"]
   const resumeArgv = [process.execPath, "-e", `
     if (process.argv[1] !== "ses_original" || !process.argv[2].includes("completed tool results")) process.exit(9)
-    require("node:fs").writeFileSync("answer.json", '{"sum":9}')
+    console.log(JSON.stringify({ type: "loop-watch.model-progress", processed: 1, phase: "generation" }))
+    setTimeout(() => require("node:fs").writeFileSync("answer.json", '{"sum":9}'), 850)
   `, "--", "{{session}}", "{{prompt}}"]
   const { result, report } = await run(t, "unused", undefined, false, {
     argv, resumeArgv, idleTimeoutMs: 3_000, modelProgress: true, modelGenerationIdleMs: 550,
@@ -211,6 +212,7 @@ test("a started model reply uses the shorter idle deadline and resumes with its 
   assert.equal(initial.execution.inactivity.modelGenerationEvents, 1)
   assert.equal(retry.cause.source, "model-generation")
   assert.equal(retry.continuedSession, true)
+  assert.equal(retry.execution.status, "exited")
 })
 
 test("a completed model stream clears its short timer while the agent uses the result", async (t) => {

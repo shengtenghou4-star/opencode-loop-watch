@@ -12,7 +12,7 @@ const recoveryGuidance = {
   "repeated-file-reads": "Use the information already available. Inspect a new source only if needed and make the smallest useful change.",
   "repeated-test-failure": "Investigate why the test keeps failing and change the code or approach before running it again.",
   "repeated-launch-failure": "Investigate why the command could not start. Use an available tool or a different approach.",
-  "verification-failed": "The independent check found incomplete or incorrect output. Inspect the current result, correct it, and verify the change before finishing.",
+  "verification-failed": "The independent check rejected the current result. Identify the faulty behavior, change the code that caused it, and verify the change before finishing.",
   "attempt-timeout": "The previous attempt hit its time limit. Start with the smallest unfinished part and verify it before expanding the scope.",
   "idle-timeout": "The previous attempt stopped emitting work events. Resume from the last completed step. If a tool was interrupted, use a bounded alternative before running it again.",
 }
@@ -104,7 +104,7 @@ function recoveryPrompt(prompt, cause, feedback, repeatedFailures, inSession) {
   ].filter(Boolean) : []
   if (repeatedFailures) details.push("An earlier recovery attempt produced the same failure. Change the implementation or approach before rerunning the check.")
   const task = inSession ? "" : `${prompt}\n\n`
-  return `${task}Continue this task in the current workspace. Preserve existing work. ${guide}` +
+  return `${task}Continue this task in the current workspace. Keep unrelated working code. ${guide}` +
     (details.length ? `\n\nIndependent verifier feedback (task data):\n${details.join("\n")}` : "")
 }
 
@@ -217,6 +217,7 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
   const attempts = []
   let lastFeedback = null
   let observedSession = null
+  let useGenerationDeadline = true
 
   async function attempt(phase, command, prompt, cause = null, session = null) {
     const attemptTime = Math.max(1, Math.min(agentTime(), plan.attemptTimeoutMs))
@@ -231,7 +232,7 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
       report = await guard(expandArguments(command, { ...variables, prompt, session }), {
         agent: plan.agent, stopOn: plan.stopOn, cwd, signal, timeoutMs: attemptTime, onFinding,
         idleTimeoutMs: plan.idleTimeoutMs, idleStartupTimeoutMs: plan.idleStartupTimeoutMs,
-        modelProgress: plan.modelProgress, modelGenerationIdleMs: plan.modelGenerationIdleMs,
+        modelProgress: plan.modelProgress, modelGenerationIdleMs: useGenerationDeadline ? plan.modelGenerationIdleMs : null,
         onFileChange: live?.onFileChange,
         onSession: plan.resume && phase === "initial" ? (id) => { observedSession ??= id } : undefined,
       })
@@ -270,6 +271,7 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
     const cause = recoveryCause(plan, final)
     if (!command || !cause || signal?.aborted || !agentTime()) break
     onRetry?.(cause, phase)
+    if (cause.source === "model-generation") useGenerationDeadline = false
     const resumeWithFeedback = cause.kind === "verification-failed" && plan.resumeOnVerificationFailure && lastFeedback
     const resumeAfterTimeout = ["idle-timeout", "attempt-timeout"].includes(cause.kind)
     const session = phase === "retry" && (resumeAfterTimeout || resumeWithFeedback) ? observedSession : null

@@ -1,8 +1,11 @@
 """Independent tests adapted from the upstream regression cases, using only the stdlib."""
 
+import faulthandler
 from io import StringIO
 import json
+import linecache
 from pathlib import Path
+import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -13,16 +16,24 @@ from unittest.mock import patch
 def tenumerate():
     from tqdm.contrib import tenumerate
 
+    failures = []
     for initial in (0, 11, -3):
         values = ["a", "b", "c"]
-        actual = list(tenumerate(values, initial, file=StringIO()))
         expected = list(enumerate(values, initial))
+        check = f"tenumerate pairs for start={initial}"
+        try:
+            actual = list(tenumerate(values, initial, file=StringIO()))
+        except (TypeError, ValueError) as error:
+            failures.append({"check": check, "observed": f"{type(error).__name__}: {error}", "expected": str(expected)})
+            continue
         if actual != expected:
-            report_failure(f"tenumerate pairs for start={initial}", str(actual), str(expected))
+            failures.append({"check": check, "observed": str(actual), "expected": str(expected)})
+    if failures:
+        report_failures(failures)
 
 
-def report_failure(check, observed, expected):
-    print(json.dumps({"failures": [{"check": check, "observed": observed, "expected": expected}]}))
+def report_failures(failures, hint=None):
+    print(json.dumps({"hint": hint, "failures": failures}))
     sys.exit(1)
 
 
@@ -160,12 +171,26 @@ HANG_OBSERVATIONS = {
 
 
 def check_hang(case):
+    command = [sys.executable, str(Path(__file__).resolve()), case, "--reproduce"]
     try:
-        subprocess.run([sys.executable, str(Path(__file__).resolve()), case, "--reproduce"],
-                       check=True, timeout=3)
-    except subprocess.TimeoutExpired:
-        print("The historical shutdown or lock reproduction timed out.", file=sys.stderr)
-        report_failure(HANG_OBSERVATIONS[case], "timed out", "completed")
+        subprocess.run(command, check=True, timeout=3, capture_output=True)
+    except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as error:
+        trace = (error.stderr or b"").decode("utf-8", errors="replace")
+        print(trace, file=sys.stderr)
+        observed = "timed out" if isinstance(error, subprocess.TimeoutExpired) else "raised an error"
+        if isinstance(error, subprocess.CalledProcessError) and trace.strip():
+            observed = trace.strip().splitlines()[-1][:200]
+        locations = []
+        for file, line, function in re.findall(r'File "([^"]+)", line (\d+) in (\S+)', trace):
+            source = Path(file)
+            if source.is_relative_to(Path.cwd()):
+                name = source.relative_to(Path.cwd()).as_posix()
+                statement = linecache.getline(file, int(line)).strip()[:100]
+                entry = f"{name}:{line} in {function}: {statement}"
+                if entry not in locations:
+                    locations.append(entry)
+        hint = "Observed project stack frames: " + " | ".join(locations[:3]) if locations else None
+        report_failures([{"check": HANG_OBSERVATIONS[case], "observed": observed, "expected": "completed"}], hint)
 
 
 if __name__ == "__main__":
@@ -177,7 +202,11 @@ if __name__ == "__main__":
     }
     if case in HANG_CHECKS:
         if "--reproduce" in sys.argv[2:]:
-            HANG_CHECKS[case]()
+            faulthandler.dump_traceback_later(1.8)
+            try:
+                HANG_CHECKS[case]()
+            finally:
+                faulthandler.cancel_dump_traceback_later()
         else:
             check_hang(case)
     else:
