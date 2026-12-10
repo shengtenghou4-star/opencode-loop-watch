@@ -4,6 +4,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer
 import json
+from itertools import groupby
 import os
 from pathlib import Path
 from queue import Queue
@@ -281,13 +282,18 @@ def run_with_model_progress(command, env, progress_file):
     output = Lock()
 
     def report():
-        last = 0
-        while not stop.wait(0.2):
-            processed = progress_file.stat().st_size
-            if processed > last:
-                last = processed
-                with output:
-                    print(json.dumps({"type": "loop-watch.model-progress", "processed": processed}), flush=True)
+        processed = 0
+        with progress_file.open("rb") as source:
+            while not stop.wait(0.2):
+                for phase, batch in groupby(source.read()):
+                    if phase == ord("e"):
+                        event = {"type": "loop-watch.model-response-ended", "processed": processed}
+                    else:
+                        processed += sum(1 for _ in batch)
+                        event = {"type": "loop-watch.model-progress", "processed": processed,
+                                 "phase": "generation" if phase == ord("g") else "prefill"}
+                    with output:
+                        print(json.dumps(event), flush=True)
 
     with subprocess.Popen(command, env=env, stdout=subprocess.PIPE, encoding="utf-8", errors="replace") as child:
         progress = Thread(target=report, daemon=True)

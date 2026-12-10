@@ -61,10 +61,19 @@ export async function readRecoveryPlan(path) {
     ? 0 : timeout(plan.verifyReserveMs, 0, "verifyReserveMs")
   const idleTimeoutMs = plan.idleTimeoutMs == null ? null : timeout(plan.idleTimeoutMs, null, "idleTimeoutMs")
   const modelProgress = optionalFlag(plan.modelProgress, "modelProgress")
+  const modelGenerationIdleMs = plan.modelGenerationIdleMs == null
+    ? null : timeout(plan.modelGenerationIdleMs, null, "modelGenerationIdleMs")
+  const resumeOnVerificationFailure = optionalFlag(plan.resumeOnVerificationFailure, "resumeOnVerificationFailure")
   if (idleTimeoutMs === null && plan.idleStartupTimeoutMs != null) {
     throw new Error("idleStartupTimeoutMs requires idleTimeoutMs.")
   }
   if (modelProgress && idleTimeoutMs === null) throw new Error("modelProgress requires idleTimeoutMs.")
+  if (modelGenerationIdleMs !== null && (!modelProgress || modelGenerationIdleMs >= idleTimeoutMs)) {
+    throw new Error("modelGenerationIdleMs requires modelProgress and must be shorter than idleTimeoutMs.")
+  }
+  if (resumeOnVerificationFailure && (!resume || plan.retryOnVerificationFailure !== true || plan.verifierFeedback !== true)) {
+    throw new Error("resumeOnVerificationFailure requires resumeArgv, retryOnVerificationFailure and verifierFeedback.")
+  }
   if (verifyReserveMs >= timeoutMs || verifyReserveMs > verifyTimeoutMs) {
     throw new Error("verifyReserveMs must be below timeoutMs and at most verifyTimeoutMs.")
   }
@@ -73,7 +82,7 @@ export async function readRecoveryPlan(path) {
     retry: plan.recoveryArgv == null ? initial : argv(plan.recoveryArgv, "recoveryArgv", true),
     fallback: plan.fallbackArgv == null ? null : argv(plan.fallbackArgv, "fallbackArgv", true),
     verify: argv(plan.verify, "verify"), stopOn: [...new Set(stopOn)],
-    timeoutMs, verifyTimeoutMs, verifyReserveMs, idleTimeoutMs, modelProgress,
+    timeoutMs, verifyTimeoutMs, verifyReserveMs, idleTimeoutMs, modelProgress, modelGenerationIdleMs, resumeOnVerificationFailure,
     idleStartupTimeoutMs: idleTimeoutMs == null ? null : timeout(plan.idleStartupTimeoutMs, idleTimeoutMs, "idleStartupTimeoutMs"),
     liveVerifyIntervalMs: plan.liveVerifyIntervalMs == null
       ? null : timeout(plan.liveVerifyIntervalMs, null, "liveVerifyIntervalMs"),
@@ -85,7 +94,9 @@ export async function readRecoveryPlan(path) {
 }
 
 function recoveryPrompt(prompt, cause, feedback, repeatedFailures, inSession) {
-  const guide = recoveryGuidance[cause.kind]
+  const guide = inSession && cause.source === "model-generation"
+    ? "The model reply was interrupted during generation. Use completed tool results already in this session. Apply the smallest source edit those results support. Read only missing lines if essential."
+    : recoveryGuidance[cause.kind]
   const details = feedback ? [
     feedback.hint,
     ...feedback.failures.map(({ check, observed, expected }) =>
@@ -101,7 +112,10 @@ function recoveryCause(plan, { execution, trigger, diagnostics, check, liveVerif
   if (check.verdict !== "failed") return null
   const finding = trigger ?? diagnostics?.findings.find(({ kind }) => plan.stopOn.includes(kind))
   if (finding) return finding
-  if (execution.status === "idle-timed-out") return { kind: "idle-timeout" }
+  if (execution.status === "idle-timed-out") {
+    const source = execution.inactivity?.timeoutSource
+    return { kind: "idle-timeout", ...(source ? { source } : {}) }
+  }
   if (execution.status === "timed-out" && plan.retryOnTimeout) return { kind: "attempt-timeout" }
   const endedForCheck = liveVerification?.stoppedOnPass || (execution.status === "exited" && execution.exitCode === 0 && diagnostics)
   if (continuedSession || (plan.retryOnVerificationFailure && endedForCheck)) {
@@ -217,7 +231,7 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
       report = await guard(expandArguments(command, { ...variables, prompt, session }), {
         agent: plan.agent, stopOn: plan.stopOn, cwd, signal, timeoutMs: attemptTime, onFinding,
         idleTimeoutMs: plan.idleTimeoutMs, idleStartupTimeoutMs: plan.idleStartupTimeoutMs,
-        modelProgress: plan.modelProgress,
+        modelProgress: plan.modelProgress, modelGenerationIdleMs: plan.modelGenerationIdleMs,
         onFileChange: live?.onFileChange,
         onSession: plan.resume && phase === "initial" ? (id) => { observedSession ??= id } : undefined,
       })
@@ -256,7 +270,9 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
     const cause = recoveryCause(plan, final)
     if (!command || !cause || signal?.aborted || !agentTime()) break
     onRetry?.(cause, phase)
-    const session = phase === "retry" && ["idle-timeout", "attempt-timeout"].includes(cause.kind) ? observedSession : null
+    const resumeWithFeedback = cause.kind === "verification-failed" && plan.resumeOnVerificationFailure && lastFeedback
+    const resumeAfterTimeout = ["idle-timeout", "attempt-timeout"].includes(cause.kind)
+    const session = phase === "retry" && (resumeAfterTimeout || resumeWithFeedback) ? observedSession : null
     const prompt = recoveryPrompt(plan.prompt, cause, lastFeedback, final.check.repeatedFailures, Boolean(session))
     final = await attempt(phase, session ? plan.resume : command, prompt, cause, session)
   }
@@ -267,5 +283,7 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
     timeoutMs: plan.timeoutMs, verifyReserveMs: plan.verifyReserveMs, durationMs: Math.round(performance.now() - started),
     ...(plan.idleTimeoutMs ? { idleTimeoutMs: plan.idleTimeoutMs, idleStartupTimeoutMs: plan.idleStartupTimeoutMs } : {}),
     ...(plan.modelProgress ? { modelProgress: true } : {}),
+    ...(plan.modelGenerationIdleMs ? { modelGenerationIdleMs: plan.modelGenerationIdleMs } : {}),
+    ...(plan.resumeOnVerificationFailure ? { resumeOnVerificationFailure: true } : {}),
   }
 }

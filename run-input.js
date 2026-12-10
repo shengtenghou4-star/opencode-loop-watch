@@ -36,8 +36,12 @@ export async function scanEvents(agent, input, onFinding, policy, { onFileChange
     if (modelProgress && raw.type === "loop-watch.model-progress") {
       if (Number.isSafeInteger(raw.processed) && raw.processed > modelUnits) {
         modelUnits = raw.processed
-        onActivity?.("model")
+        onActivity?.(raw.phase === "generation" ? "model-generation" : "model")
       }
+      continue
+    }
+    if (modelProgress && raw.type === "loop-watch.model-response-ended") {
+      if (modelUnits > 0 && raw.processed === modelUnits) onActivity?.("model-ended")
       continue
     }
     if (onSession && agent === "opencode" && raw.type === "step_start" &&

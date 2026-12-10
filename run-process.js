@@ -36,7 +36,7 @@ function stopTree(child) {
 }
 
 export async function runProcess(argv, {
-  cwd, env, stdout, stderr, timeoutMs, idleTimeoutMs, idleStartupTimeoutMs = idleTimeoutMs,
+  cwd, env, stdout, stderr, timeoutMs, idleTimeoutMs, idleStartupTimeoutMs = idleTimeoutMs, modelGenerationIdleMs,
   signal, consumeStdout, quietStderr,
 }) {
   const started = performance.now()
@@ -57,6 +57,7 @@ export async function runProcess(argv, {
     let stopping
     const inactivity = idleTimeoutMs == null ? null : { events: 0, lastActivityMs: null }
     let idleTimer
+    let generationTimer
     const stop = (reason) => {
       if (closed || status !== "exited" || !child.pid) return false
       if (child.exitCode !== null || child.signalCode !== null) {
@@ -67,13 +68,30 @@ export async function runProcess(argv, {
       }
       status = reason
       clearTimeout(idleTimer)
+      clearTimeout(generationTimer)
       return true
     }
     const onIdle = () => stop("idle-timed-out")
+    const onGenerationIdle = () => {
+      if (stop("idle-timed-out")) inactivity.timeoutSource = "model-generation"
+    }
     const markActivity = inactivity && ((source) => {
       if (closed || status !== "exited") return
+      if (source === "model-ended") {
+        clearTimeout(generationTimer)
+        generationTimer = undefined
+        return
+      }
+      if (source === "model-generation" && modelGenerationIdleMs) {
+        inactivity.modelGenerationEvents = (inactivity.modelGenerationEvents ?? 0) + 1
+        inactivity.lastModelGenerationMs = Math.round(performance.now() - started)
+        if (generationTimer) generationTimer.refresh()
+        else generationTimer = setTimeout(onGenerationIdle, modelGenerationIdleMs)
+      }
       inactivity.lastActivityMs = Math.round(performance.now() - started)
-      if (source === "model") inactivity.modelProgressEvents = (inactivity.modelProgressEvents ?? 0) + 1
+      if (source === "model" || source === "model-generation") {
+        inactivity.modelProgressEvents = (inactivity.modelProgressEvents ?? 0) + 1
+      }
       if (inactivity.events++ === 0) {
         clearTimeout(idleTimer)
         idleTimer = setTimeout(onIdle, idleTimeoutMs)
@@ -94,6 +112,7 @@ export async function runProcess(argv, {
         closed = true
         clearTimeout(timeout)
         clearTimeout(idleTimer)
+        clearTimeout(generationTimer)
         signal?.removeEventListener("abort", abort)
         resolve({
           status: childSignal && status === "exited" ? "terminated" : status,

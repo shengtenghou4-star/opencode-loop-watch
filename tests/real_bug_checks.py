@@ -1,6 +1,7 @@
 """Independent tests adapted from the upstream regression cases, using only the stdlib."""
 
 from io import StringIO
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -14,7 +15,15 @@ def tenumerate():
 
     for initial in (0, 11, -3):
         values = ["a", "b", "c"]
-        assert list(tenumerate(values, initial, file=StringIO())) == list(enumerate(values, initial))
+        actual = list(tenumerate(values, initial, file=StringIO()))
+        expected = list(enumerate(values, initial))
+        if actual != expected:
+            report_failure(f"tenumerate pairs for start={initial}", str(actual), str(expected))
+
+
+def report_failure(check, observed, expected):
+    print(json.dumps({"failures": [{"check": check, "observed": observed, "expected": expected}]}))
+    sys.exit(1)
 
 
 def bar_truth(case):
@@ -143,6 +152,11 @@ HANG_CHECKS = {
     "tqdm-monitor-527": monitor_termination,
     "tqdm-exit-1751": monitor_atexit,
 }
+HANG_OBSERVATIONS = {
+    "tqdm-lock-469": "The same thread can enter the default write lock a second time while holding it",
+    "tqdm-monitor-527": "TMonitor.exit and join return within three seconds even with a 45-second polling interval",
+    "tqdm-exit-1751": "The atexit callback returns and signals the monitor while its write lock is still held",
+}
 
 
 def check_hang(case):
@@ -151,8 +165,7 @@ def check_hang(case):
                        check=True, timeout=3)
     except subprocess.TimeoutExpired:
         print("The historical shutdown or lock reproduction timed out.", file=sys.stderr)
-        print('{"hint":"A real lock or monitor regression timed out. Inspect shutdown and lock ownership before retrying."}')
-        sys.exit(1)
+        report_failure(HANG_OBSERVATIONS[case], "timed out", "completed")
 
 
 if __name__ == "__main__":

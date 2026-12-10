@@ -183,6 +183,75 @@ test("a repeated progress count cannot hide a silent model stream from recovery"
   assert.equal(report.outcome, "recovered")
 })
 
+test("a started model reply uses the shorter idle deadline and resumes with its inspection", async (t) => {
+  const argv = [process.execPath, "-e", `
+    require("node:fs").writeFileSync("checkpoint.txt", "Inputs validated\\n")
+    console.log(JSON.stringify({ type: "step_start", sessionID: "ses_original" }))
+    const emit = (type, processed, phase) => console.log(JSON.stringify({ type, processed, phase }))
+    emit("loop-watch.model-progress", 1, "prefill")
+    setTimeout(() => {
+      emit("loop-watch.model-progress", 2, "generation")
+      setInterval(() => {
+        emit("loop-watch.model-progress", 2, "generation")
+        emit("loop-watch.model-response-ended", 1)
+      }, 100)
+    }, 850)
+  `, "--", "{{prompt}}"]
+  const resumeArgv = [process.execPath, "-e", `
+    if (process.argv[1] !== "ses_original" || !process.argv[2].includes("completed tool results")) process.exit(9)
+    require("node:fs").writeFileSync("answer.json", '{"sum":9}')
+  `, "--", "{{session}}", "{{prompt}}"]
+  const { result, report } = await run(t, "unused", undefined, false, {
+    argv, resumeArgv, idleTimeoutMs: 3_000, modelProgress: true, modelGenerationIdleMs: 550,
+  })
+  assert.equal(result.status, 0, result.stderr)
+  const [initial, retry] = report.attempts
+  assert.equal(initial.execution.status, "idle-timed-out")
+  assert.equal(initial.execution.inactivity.timeoutSource, "model-generation")
+  assert.equal(initial.execution.inactivity.modelGenerationEvents, 1)
+  assert.equal(retry.cause.source, "model-generation")
+  assert.equal(retry.continuedSession, true)
+})
+
+test("a completed model stream clears its short timer while the agent uses the result", async (t) => {
+  const argv = [process.execPath, "-e", `
+    require("node:fs").writeFileSync("checkpoint.txt", "Inputs validated\\n")
+    console.log(JSON.stringify({ type: "loop-watch.model-progress", processed: 1, phase: "generation" }))
+    console.log(JSON.stringify({ type: "loop-watch.model-response-ended", processed: 1 }))
+    setTimeout(() => require("node:fs").writeFileSync("answer.json", '{"sum":9}'), 850)
+  `, "--", "{{prompt}}"]
+  const { result, report } = await run(t, "unused", undefined, false, {
+    argv, idleTimeoutMs: 3_000, modelProgress: true, modelGenerationIdleMs: 550,
+  })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(report.attempts[0].execution.status, "exited")
+  assert.equal(report.attempts[0].execution.inactivity.events, 1)
+  assert.equal(report.attempts.length, 1)
+})
+
+test("concrete verifier feedback can continue the session after an incorrect edit", async (t) => {
+  const argv = [process.execPath, "-e", `
+    console.log(JSON.stringify({ type: "step_start", sessionID: "ses_incorrect-edit" }))
+  `, "--", "{{prompt}}"]
+  const verify = [process.execPath, "-e", `
+    if (!require("node:fs").existsSync("answer.json")) {
+      console.log(JSON.stringify({ failures: [{ check: "counterexample", observed: 0, expected: -3 }] }))
+      process.exitCode = 1
+    }`]
+  const resumeArgv = [process.execPath, "-e", `
+    if (process.argv[1] !== "ses_incorrect-edit" || !process.argv[2].includes("observed 0; expected -3")) process.exit(9)
+    require("node:fs").writeFileSync("answer.json", '{"sum":9}')
+  `, "--", "{{session}}", "{{prompt}}"]
+  const { result, report } = await run(t, "unused", verify, false, {
+    argv, resumeArgv, retryOnVerificationFailure: true, verifierFeedback: true, resumeOnVerificationFailure: true,
+  })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(report.attempts[0].check.reportedFailures, 1)
+  assert.equal(report.attempts[1].continuedSession, true)
+  assert.equal(report.attempts[1].feedbackIncluded, true)
+  assert.equal(report.outcome, "recovered")
+})
+
 test("a slow start uses its own budget and streamed work refreshes the idle deadline", async (t) => {
   const argv = [process.execPath, "-e", `
     const wait = require("node:timers/promises").setTimeout

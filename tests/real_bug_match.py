@@ -4,7 +4,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from functools import partial
-from hashlib import file_digest
+from hashlib import file_digest, sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 import json
@@ -129,6 +129,8 @@ def read_local_action_stream(response, first_chunk_only, on_progress):
     usage = {}
     for line in response:
         if line.strip() == b"data: [DONE]":
+            if on_progress:
+                on_progress("ended")
             return "".join(parts), usage
         if not line.startswith(b"data: {"):
             continue
@@ -143,17 +145,17 @@ def read_local_action_stream(response, first_chunk_only, on_progress):
             generated = generated or bool(fragment)
             if fragment and first_chunk_only:
                 if on_progress:
-                    on_progress()
+                    on_progress("generation")
                 return fragment, usage
             if delta.get("content"):
                 parts.append(delta["content"])
         if on_progress and (current > processed or generated):
-            on_progress()
+            on_progress("generation" if generated else "prefill")
         processed = max(processed, current)
     raise ValueError("The model stream ended without a terminal event")
 
 
-def local_action(origin, data, workspace, line_edits, first_chunk_only, inspect_first, on_progress=None):
+def local_action(origin, data, workspace, line_edits, first_chunk_only, inspect_first, request_log, on_progress=None):
     """Use a JSON grammar for the local model's action and forward that action to OpenCode."""
     functions = {tool["function"]["name"]: tool["function"]["parameters"] for tool in data["tools"]
                  if tool.get("function", {}).get("name") in {"read", "grep", "glob", "edit", "write"}}
@@ -198,7 +200,9 @@ def local_action(origin, data, workspace, line_edits, first_chunk_only, inspect_
     }
     if first_chunk_only or on_progress:
         prompt.update(stream=True, return_progress=bool(on_progress), stream_options={"include_usage": True})
-    request = Request(origin + "/v1/chat/completions", json.dumps(prompt).encode(), {"Content-Type": "application/json"})
+    serialized = json.dumps(prompt).encode()
+    request_log["modelInputSha256"] = sha256(serialized).hexdigest()
+    request = Request(origin + "/v1/chat/completions", serialized, {"Content-Type": "application/json"})
     with urlopen(request, timeout=120) as response:
         if prompt.get("stream"):
             content, usage = read_local_action_stream(response, first_chunk_only, on_progress)
@@ -210,6 +214,7 @@ def local_action(origin, data, workspace, line_edits, first_chunk_only, inspect_
             result = json.load(response)
             content, usage = result["choices"][0]["message"]["content"], result.get("usage", {})
     action = json.loads(content)
+    request_log["action"] = {"name": action["name"], "arguments": dict(action["arguments"])}
     for field in ("path", "filePath"):
         path = action["arguments"].get(field)
         if isinstance(path, str):
@@ -257,7 +262,10 @@ def proxy_for(origin, requests, deepseek, minimax, stall_after_tool, trial_done,
                 stall = first_stall.acquire(blocking=False)
             requests.append(request)
             if local_json and work:
-                def report_progress():
+                last_generated = None
+
+                def report_progress(phase):
+                    nonlocal last_generated
                     try:
                         closed = select([self.connection], [], [], 0)[0] and not self.connection.recv(1, socket.MSG_PEEK)
                     except (ConnectionResetError, ConnectionAbortedError):
@@ -265,12 +273,19 @@ def proxy_for(origin, requests, deepseek, minimax, stall_after_tool, trial_done,
                     if trial_done.is_set() or closed:
                         raise ClientClosed
                     with progress_file.open("ab") as output:
-                        output.write(b"+")
-                    request["providerProgress"] = request.get("providerProgress", 0) + 1
+                        output.write({"prefill": b"p", "generation": b"g", "ended": b"e"}[phase])
+                    if phase != "ended":
+                        request["providerProgress"] = request.get("providerProgress", 0) + 1
+                    if phase == "generation":
+                        now = time.monotonic()
+                        if last_generated is not None:
+                            gap = round((now - last_generated) * 1000)
+                            request["providerGenerationMaxGapMs"] = max(request.get("providerGenerationMaxGapMs", 0), gap)
+                        last_generated = now
 
                 try:
                     action, usage = local_action(origin, data, workspace, line_edits, stall, stall_after_tool and not after_tool,
-                                                 report_progress if progress_file else None)
+                                                 request, report_progress if progress_file else None)
                     name, arguments = action["name"], action["arguments"]
                 except ClientClosed:
                     return
@@ -428,6 +443,10 @@ def run_trial(args, origin, job):
                     settings["fallbackArgv"] = [*agent, "{{prompt}}"]
                 if progress_dir:
                     settings["modelProgress"] = True
+                if args.generation_idle_ms:
+                    settings["modelGenerationIdleMs"] = args.generation_idle_ms
+                if args.resume_on_verification_failure:
+                    settings.update(resumeOnVerificationFailure=True, verifierFeedback=True)
                 plan.write_text(json.dumps(settings), encoding="utf-8")
                 command = [*cli, "recover", str(plan), "--format", "json"]
             else:
@@ -472,6 +491,7 @@ def run_trial(args, origin, job):
             "continuedSession": any(attempt.get("continuedSession") for attempt in attempts),
             "stallInjected": any(request.get("stallInjected") for request in requests),
             "providerProgress": sum(request.get("providerProgress", 0) for request in requests),
+            "providerGenerationMaxGapMs": max(request.get("providerGenerationMaxGapMs", 0) for request in requests),
             "modelProgressEvents": sum(attempt["execution"].get("inactivity", {}).get("modelProgressEvents", 0) for attempt in attempts),
         }
         (output / "result.json").write_text(json.dumps(row, indent=2), encoding="utf-8")
@@ -543,6 +563,7 @@ def main(args):
         "stallAfterTool": args.stall_after_tool, "stallHangCases": args.stall_hang_cases,
         "sourceHints": args.source_hints, "structuredLocalActions": args.local_tool_json, "lineEdits": args.line_edits,
         "modelProgress": args.model_progress,
+        "modelGenerationIdleMs": args.generation_idle_ms, "resumeOnVerificationFailure": args.resume_on_verification_failure,
         "summary": {system: {"verified": sum(row["verified"] for row in trials if row["system"] == system),
                              "attempted": len(cases)} for system in SYSTEMS},
         "trials": trials,
@@ -587,6 +608,8 @@ if __name__ == "__main__":
     parser.add_argument("--source-hints", action="store_true", help="Include a short excerpt of the buggy file in each prompt")
     parser.add_argument("--line-edits", action="store_true", help="Translate model-selected line ranges into native edit arguments")
     parser.add_argument("--model-progress", action="store_true", help="Publish genuine local prefill and generation progress")
+    parser.add_argument("--generation-idle-ms", type=int, help="Loop Watch deadline between output chunks of a started response")
+    parser.add_argument("--resume-on-verification-failure", action="store_true", help="Continue the OpenCode session with verifier feedback")
     parser.add_argument("--stall-after-tool", action="store_true",
                         help="Hold the first model stream requested after a tool result open for up to 75 seconds")
     parser.add_argument("--stall-hang-cases", action="store_true",
@@ -594,6 +617,10 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.model_progress and (not args.local_tool_json or args.deepseek or args.minimax or args.ark_model):
         parser.error("--model-progress requires the local structured model adapter")
+    if args.generation_idle_ms is not None and (not args.model_progress or not 0 < args.generation_idle_ms < args.idle_ms):
+        parser.error("--generation-idle-ms requires --model-progress and must be positive and shorter than --idle-ms")
+    if args.resume_on_verification_failure and not args.resume_session:
+        parser.error("--resume-on-verification-failure requires --resume-session")
     if args.ark_model and (args.stall_after_tool or args.stall_hang_cases or not os.environ.get("ARK_API_KEY")):
         parser.error("--ark-model uses ARK_API_KEY and OpenCode's native transport")
     if not args.preflight_only and args.deepseek and not os.environ.get("DEEPSEEK_API_KEY"):

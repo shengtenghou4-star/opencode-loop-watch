@@ -13,6 +13,8 @@ The retry can continue the original session after an idle or attempt timeout whe
 
 If the initial run never reports a session, the configured ordinary retry is used. Confirmed looping patterns continue to use the ordinary retry. A known failure after continuation can use the optional `fallbackArgv` for a fresh run. The global time limit and final verification still apply. `continuedSession: true` in the attempt report indicates that Loop Watch used the continuation command.
 
+Set `resumeOnVerificationFailure: true` with `retryOnVerificationFailure: true` and `verifierFeedback: true` to continue the same session when the initial attempt fails its check and the verifier supplies structured feedback. The agent can review its original edit and the new observation in one conversation.
+
 The native OpenCode smoke test exercised a silent run after a saved checkpoint. Loop Watch stopped the original process, continued its session in a new worker, and verified the resulting artifact. Run the scripted smoke test with the pinned OpenCode executable.
 
 ```sh
