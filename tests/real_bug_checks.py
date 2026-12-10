@@ -2,8 +2,11 @@
 
 from io import StringIO
 from pathlib import Path
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from threading import Event, Lock, current_thread
+from unittest.mock import patch
 
 
 def tenumerate():
@@ -85,6 +88,73 @@ def file_output():
         assert "initial = 7" in output and "initial = 20" in output
 
 
+def reentrant_lock():
+    from tqdm._tqdm import TqdmDefaultWriteLock
+
+    lock = TqdmDefaultWriteLock()
+    assert lock.locks, "The default write lock must still protect concurrent writes"
+    with lock:
+        with lock:
+            pass
+
+
+def monitor_termination():
+    from tqdm._monitor import TMonitor
+
+    class NoBars:
+        pass
+
+    monitor = TMonitor(NoBars, 45)
+    monitor.exit()
+    monitor.join()
+    assert not monitor.is_alive()
+
+
+def monitor_atexit():
+    from tqdm._monitor import TMonitor
+
+    waiting = Event()
+    lock = Lock()
+    owner = current_thread()
+
+    class LockedBars:
+        _instances = []
+
+        @classmethod
+        def get_lock(cls):
+            if current_thread() is not owner:
+                waiting.set()
+            return lock
+
+    handlers = []
+    with lock:
+        with patch("atexit.register", side_effect=lambda handler: handlers.append(handler)):
+            monitor = TMonitor(LockedBars, 0.01)
+        assert waiting.wait(2), "The monitor must reach the held write lock"
+        assert len(handlers) == 1
+        handlers[0]()
+        assert monitor.was_killed.is_set()
+    monitor.join(2)
+    assert not monitor.is_alive()
+
+
+HANG_CHECKS = {
+    "tqdm-lock-469": reentrant_lock,
+    "tqdm-monitor-527": monitor_termination,
+    "tqdm-exit-1751": monitor_atexit,
+}
+
+
+def check_hang(case):
+    try:
+        subprocess.run([sys.executable, str(Path(__file__).resolve()), case, "--reproduce"],
+                       check=True, timeout=3)
+    except subprocess.TimeoutExpired:
+        print("The historical shutdown or lock reproduction timed out.", file=sys.stderr)
+        print('{"hint":"A real lock or monitor regression timed out. Inspect shutdown and lock ownership before retrying."}')
+        sys.exit(1)
+
+
 if __name__ == "__main__":
     sys.path.insert(0, str(Path.cwd()))
     case = sys.argv[1]
@@ -92,4 +162,10 @@ if __name__ == "__main__":
         "tqdm-1": tenumerate, "tqdm-3": lambda: bar_truth(case), "tqdm-4": scaled_generator,
         "tqdm-5": lambda: bar_truth(case), "pysnooper-2": custom_repr, "pysnooper-3": file_output,
     }
-    checks[case]()
+    if case in HANG_CHECKS:
+        if "--reproduce" in sys.argv[2:]:
+            HANG_CHECKS[case]()
+        else:
+            check_hang(case)
+    else:
+        checks[case]()

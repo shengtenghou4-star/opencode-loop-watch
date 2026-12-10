@@ -26,7 +26,7 @@ from recovery_match import FAST_OPTIONS, instrument_plugin, worker
 
 
 CHECKS = Path(__file__).with_name("real_bug_checks.py").resolve()
-CASES = {
+ORIGINAL_CASES = {
     "tqdm-1": ("real-tqdm", "c0dcf39b046d1b4ff6de14ac99ad9a1b10487512",
                "In tqdm/contrib/__init__.py, tenumerate(seq, start=7) yields indices starting at 0. Match Python enumerate for non-NumPy iterables, including negative start values. Preserve the NumPy branch."),
     "tqdm-3": ("real-tqdm", "73962a47026dd980ac0758820efc9c41cbf938e0",
@@ -40,16 +40,30 @@ CASES = {
     "pysnooper-3": ("real-pysnooper", "15555ed760000b049aff8fecc79d29339c1224c3",
                     "In pysnooper/pysnooper.py, passing a string path to snoop raises NameError when tracing starts. Trace to the supplied path in append mode without changing the decorated function's return value or the other output modes."),
 }
+HANG_CASES = {
+    "tqdm-lock-469": ("real-tqdm", "86d409303cdb3803b64c7ac96e1ddc6c2100c1b2",
+                      "tqdm issue 469. The default shared write lock in tqdm/_tqdm.py can deadlock when a thread holding it closes another progress bar and tries to enter that same lock. Nested acquisition by its owner must work, with thread and process write protection retained."),
+    "tqdm-monitor-527": ("real-tqdm", "4d90744a6b1a503ca23a4416b2ed9509dbcc8068",
+                         "tqdm monitor termination. In tqdm/_monitor.py, stopping a TMonitor leaves its thread sleeping for the full polling interval. Make exit stop and promptly join the sleeping thread while preserving its report and periodic monitoring."),
+    "tqdm-exit-1751": ("real-tqdm", "f83290ce32f424e0562d47efe2304cdb90d244d5",
+                       "tqdm pull request 1751. Interpreter shutdown hangs if tqdm/_monitor.py's atexit handler tries to join a daemon monitor that is blocked on the shared write lock. Make interpreter shutdown signal the monitor without waiting on the held lock. Keep explicit monitor exit behavior."),
+}
+CASES = {**ORIGINAL_CASES, **HANG_CASES}
 SYSTEMS = ("loop-watch", "auto-resume")
 RESERVE_MS = 4000
 ARK_CODING_URL = "https://ark.cn-beijing.volces.com/api/coding/v3"
+MINIMAX_ORIGIN = "https://api.minimaxi.com"
+MINIMAX_MODEL = "MiniMax-M3.1-Flash"
 SOURCE_HINTS = {
-    "tqdm-1": ("tqdm/contrib/__init__.py", "def tenumerate(", 0, 16),
+    "tqdm-1": ("tqdm/contrib/__init__.py", "def tenumerate(", 0, 22),
     "tqdm-3": ("tqdm/_tqdm.py", "    def __len__(", 3, 9),
     "tqdm-4": ("tqdm/_tqdm.py", "# apply custom scale if necessary", 7, 14),
     "tqdm-5": ("tqdm/_tqdm.py", "        # Preprocess the arguments", 32, 17),
     "pysnooper-2": ("pysnooper/tracer.py", "        self.custom_repr = custom_repr", 20, 6),
     "pysnooper-3": ("pysnooper/pysnooper.py", "def get_write_function(", 0, 21),
+    "tqdm-lock-469": ("tqdm/_tqdm.py", "parallel_locks = []", 4, 32),
+    "tqdm-monitor-527": ("tqdm/_monitor.py", "    def exit(self):", 23, 27),
+    "tqdm-exit-1751": ("tqdm/_monitor.py", "    def exit(self):", 20, 21),
 }
 AGENT_SYSTEM = (
     "You are a coding agent repairing a local repository. Use the available API functions to read and edit source. "
@@ -90,18 +104,44 @@ def preflight(args, cases):
             yield case, {"repo": name, "base": base, "fixed": fixed, "preflight": trials}
 
 
-def local_action(origin, data, workspace):
+def line_edit(arguments, workspace):
+    path = Path(arguments["path"]).resolve()
+    old = "<invalid line range>"
+    if path.is_relative_to(workspace.resolve()) and path.is_file():
+        lines = path.read_text(encoding="utf-8").splitlines()
+        start, end = arguments["firstLine"], arguments["lastLine"]
+        if 1 <= start <= end <= len(lines):
+            old = "\n".join(lines[start - 1:end])
+    return {"name": "edit", "arguments": {
+        "path": path.as_posix(), "oldString": old, "newString": arguments["replacement"].rstrip("\n"),
+    }}
+
+
+def local_action(origin, data, workspace, line_edits, first_chunk_only, inspect_first):
     """Use a JSON grammar for the local model's action and forward that action to OpenCode."""
     functions = {tool["function"]["name"]: tool["function"]["parameters"] for tool in data["tools"]
                  if tool.get("function", {}).get("name") in {"read", "grep", "glob", "edit", "write"}}
-    functions["finish"] = {"type": "object", "properties": {"status": {"type": "string"}}, "required": ["status"]}
+    editing = ""
+    if line_edits:
+        functions.pop("edit", None)
+        functions.pop("write", None)
+        properties = {"path": {"type": "string"}, "firstLine": {"type": "integer"},
+                      "lastLine": {"type": "integer"}, "replacement": {"type": "string"}}
+        functions["replace_lines"] = {"type": "object", "properties": properties, "required": list(properties)}
+        editing = "Use replace_lines with the smallest inclusive line range and new text, preserving indentation. "
+    else:
+        editing = "Use edit with exact old and new text from the file. "
+    if inspect_first:
+        functions = {name: schema for name, schema in functions.items() if name in {"read", "grep", "glob"}}
+    else:
+        functions["finish"] = {"type": "object", "properties": {"status": {"type": "string"}}, "required": ["status"]}
     variants = [{"type": "object", "properties": {"name": {"const": name}, "arguments": params},
                  "required": ["name", "arguments"], "additionalProperties": False} for name, params in functions.items()]
     system = (
         "Repair a bug in a Python repository. Return exactly one action as JSON with name and arguments. "
         "Use paths relative to the workspace, exactly as given in the task. "
         "Use grep to locate long definitions and read with a small line limit (80). "
-        "Use edit with exact old and new text from the file. Use finish after you have edited source. "
+        + editing + "Use finish after you have edited source. "
         f"Available actions and schemas: {json.dumps(functions)}"
     )
     messages = [{"role": "system", "content": system}]
@@ -117,10 +157,22 @@ def local_action(origin, data, workspace):
             messages.append({"role": "user", "content": prefix + content[:8000]})
     prompt = {
         "model": MODEL, "messages": messages, "temperature": 0, "seed": 42, "max_tokens": 450,
+        "chat_template_kwargs": {"enable_thinking": False},
         "response_format": {"type": "json_schema", "json_schema": {"name": "action", "schema": {"anyOf": variants}}},
     }
+    if first_chunk_only:
+        prompt["stream"] = True
     request = Request(origin + "/v1/chat/completions", json.dumps(prompt).encode(), {"Content-Type": "application/json"})
     with urlopen(request, timeout=120) as response:
+        if first_chunk_only:
+            for line in response:
+                if line.startswith(b"data: {"):
+                    for choice in json.loads(line[6:]).get("choices", []):
+                        delta = choice.get("delta", {})
+                        fragment = delta.get("content") or delta.get("reasoning_content")
+                        if fragment:
+                            return {"name": "partial", "arguments": {"status": fragment}}, {}
+            raise ValueError("The model did not emit an opening fragment")
         result = json.load(response)
     action = json.loads(result["choices"][0]["message"]["content"])
     for field in ("path", "filePath"):
@@ -128,18 +180,24 @@ def local_action(origin, data, workspace):
         if isinstance(path, str):
             path = re.sub(r"^/([A-Za-z])/", r"\1:/", path)
             action["arguments"][field] = (workspace / path).as_posix()
+    if action["name"] == "replace_lines":
+        action = line_edit(action["arguments"], workspace)
     return action, result.get("usage", {})
 
 
-def source_hint(case, workspace):
+def source_hint(case, workspace, numbered=False):
     path, anchor, before, after = SOURCE_HINTS[case]
     lines = (workspace / path).read_text(encoding="utf-8").splitlines()
     index = next(index for index, line in enumerate(lines) if anchor in line)
-    source = "\n".join(lines[max(0, index - before):index + after])
+    start = max(0, index - before)
+    excerpt = lines[start:index + after]
+    if numbered:
+        excerpt = [f"{number}: {line}" for number, line in enumerate(excerpt, start + 1)]
+    source = "\n".join(excerpt)
     return f"\n\nRelevant existing code from {path}:\n```python\n{source}\n```"
 
 
-def proxy_for(origin, requests, deepseek, stall_after_tool, trial_done, workspace, local_json):
+def proxy_for(origin, requests, deepseek, minimax, stall_after_tool, trial_done, workspace, local_json, line_edits):
     first_stall = Lock()
 
     class Proxy(BaseHTTPRequestHandler):
@@ -154,12 +212,13 @@ def proxy_for(origin, requests, deepseek, stall_after_tool, trial_done, workspac
             work = any(tool.get("function", {}).get("name") == "read" for tool in data.get("tools", []))
             request = {"work": work, "toolCalls": [], "text": ""}
             stall = False
-            if stall_after_tool and work and any(message.get("role") == "tool" for message in data["messages"]):
+            after_tool = any(message.get("role") == "tool" for message in data["messages"])
+            if stall_after_tool and work and after_tool:
                 stall = first_stall.acquire(blocking=False)
             requests.append(request)
             if local_json and work:
                 try:
-                    action, usage = local_action(origin, data, workspace)
+                    action, usage = local_action(origin, data, workspace, line_edits, stall, stall_after_tool and not after_tool)
                     name, arguments = action["name"], action["arguments"]
                 except (ValueError, KeyError, TypeError) as error:
                     request["text"] = f"Invalid local model action ({type(error).__name__})"
@@ -170,7 +229,7 @@ def proxy_for(origin, requests, deepseek, stall_after_tool, trial_done, workspac
                     return
                 request["usage"] = usage
                 base = {"id": f"local-{len(requests)}", "object": "chat.completion.chunk", "created": int(time.time()), "model": MODEL}
-                if name == "finish":
+                if name in {"finish", "partial"}:
                     delta, reason = {"content": arguments["status"]}, "stop"
                 else:
                     request["toolCalls"].append(name)
@@ -186,6 +245,12 @@ def proxy_for(origin, requests, deepseek, stall_after_tool, trial_done, workspac
                     self.send_response(200)
                     self.send_header("Content-Type", "text/event-stream")
                     self.end_headers()
+                    if name == "partial":
+                        self.wfile.write(f"data: {json.dumps(chunks[0])}\n\n".encode())
+                        self.wfile.flush()
+                        request["stallInjected"] = True
+                        trial_done.wait(75)
+                        return
                     self.wfile.write(("".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks) +
                                       "data: [DONE]\n\n").encode())
                 return
@@ -194,8 +259,14 @@ def proxy_for(origin, requests, deepseek, stall_after_tool, trial_done, workspac
             if deepseek:
                 headers["Authorization"] = "Bearer " + os.environ["DEEPSEEK_API_KEY"]
                 data.update(model="deepseek-flash", thinking={"type": "disabled"}, stream_options={"include_usage": True})
+            elif minimax:
+                headers["Authorization"] = "Bearer " + os.environ["MINIMAX_API_KEY"]
+                data["model"] = MINIMAX_MODEL
+                data["max_completion_tokens"] = data.pop("max_tokens")
             elif work and not any(message.get("role") == "tool" for message in data["messages"]):
                 data["tool_choice"] = "required"
+            if local_json:
+                data["chat_template_kwargs"] = {"enable_thinking": False}
             forward = Request(origin + self.path, json.dumps(data).encode(), headers)
             try:
                 upstream = urlopen(forward, timeout=120)
@@ -214,6 +285,11 @@ def proxy_for(origin, requests, deepseek, stall_after_tool, trial_done, workspac
                 self.end_headers()
                 for line in upstream:
                     if stall and line.startswith(b"data: {"):
+                        choices = json.loads(line[6:]).get("choices", [])
+                    else:
+                        choices = []
+                    if any(any(choice.get("delta", {}).get(key) for key in
+                               ("content", "reasoning_content", "reasoning_details", "tool_calls")) for choice in choices):
                         self.wfile.write(line + b"\n")
                         self.wfile.flush()
                         request["stallInjected"] = True
@@ -244,14 +320,15 @@ def run_trial(args, origin, job):
     print(f"Starting {case} {system}", flush=True)
     requests = []
     trial_done = Event()
+    stall = args.stall_after_tool or (args.stall_hang_cases and case in HANG_CASES)
     with TemporaryDirectory(prefix="loop-watch-real-bug-") as directory:
         scratch = Path(directory)
         workspace = scratch / "project"
         snapshot(args.repos / revision["repo"], revision["base"], workspace)
         subprocess.run(["git", "init", "-q", workspace], check=True)
         with ThreadingHTTPServer(("127.0.0.1", 0),
-                                 proxy_for(origin, requests, args.deepseek, args.stall_after_tool,
-                                           trial_done, workspace, args.local_tool_json)) as proxy:
+                                 proxy_for(origin, requests, args.deepseek, args.minimax, stall,
+                                           trial_done, workspace, args.local_tool_json, args.line_edits)) as proxy:
             config = configuration(proxy, args.context // args.jobs, "builtin")
             provider = config["providers"]["fixture"]
             provider["models"][MODEL]["limit"]["output"] = 768
@@ -270,21 +347,28 @@ def run_trial(args, origin, job):
                 env["OPENCODE_CONFIG_CONTENT"] = json.dumps(config)
             prompt = CASES[case][2] + (" Make the smallest production source change. Use grep or short reads to inspect "
                                       "the relevant code. The patch will be checked with separate regression tests.")
+            if case in HANG_CASES:
+                prompt += " Read the named source file before editing it."
             if args.source_hints:
-                prompt += source_hint(case, workspace)
+                prompt += source_hint(case, workspace, args.line_edits)
             agent = [sys.executable, str(Path(__file__).resolve()), "--worker", str(args.opencode), "real-bug", "0", model]
             cli = ["node", str(args.package / "run-watch.js")]
             if system == "loop-watch":
                 plan = scratch / "plan.json"
-                plan.write_text(json.dumps({
+                settings = {
                     "version": 1, "agent": "opencode", "prompt": prompt, "argv": [*agent, "{{prompt}}"],
                     "verify": [sys.executable, str(CHECKS), case], "timeoutMs": args.budget_ms,
-                    "verifyTimeoutMs": RESERVE_MS, "verifyReserveMs": RESERVE_MS, "idleStartupTimeoutMs": 45000,
-                    "idleTimeoutMs": 35000, "retryOnVerificationFailure": True, "liveVerifyIntervalMs": 350,
-                }), encoding="utf-8")
+                    "verifyTimeoutMs": args.reserve_ms, "verifyReserveMs": args.reserve_ms, "idleStartupTimeoutMs": 45000,
+                    "idleTimeoutMs": args.idle_ms, "retryOnVerificationFailure": True, "liveVerifyIntervalMs": 350,
+                    "verifierFeedback": case in HANG_CASES,
+                }
+                if args.resume_session:
+                    settings["resumeArgv"] = [*agent, "{{prompt}}", "{{session}}"]
+                    settings["fallbackArgv"] = [*agent, "{{prompt}}"]
+                plan.write_text(json.dumps(settings), encoding="utf-8")
                 command = [*cli, "recover", str(plan), "--format", "json"]
             else:
-                command = [*cli, "guard", "--agent", "opencode", "--timeout-ms", str(args.budget_ms - RESERVE_MS),
+                command = [*cli, "guard", "--agent", "opencode", "--timeout-ms", str(args.budget_ms - args.reserve_ms),
                            "--format", "json", "--", *agent, prompt]
             Thread(target=proxy.serve_forever, daemon=True).start()
             started = time.monotonic()
@@ -304,7 +388,7 @@ def run_trial(args, origin, job):
             raise RuntimeError(f"Auto Resume did not load in {output}")
         if not args.ark_model and (not any(request["work"] for request in requests) or any("error" in request for request in requests)):
             raise RuntimeError(f"Model transport failed in {output}")
-        if args.stall_after_tool and not any(request.get("stallInjected") for request in requests):
+        if stall and not any(request.get("stallInjected") for request in requests):
             raise RuntimeError(f"Controlled stall was not exercised in {output}")
         report = json.loads(result.stdout)
         attempts = report.get("attempts", [report])
@@ -322,6 +406,8 @@ def run_trial(args, origin, job):
             "outcome": report.get("outcome"), "attempts": len(report.get("attempts", [])) or 1,
             "initialStatus": (report["attempts"][0] if "attempts" in report else report)["execution"]["status"],
             "retryCauses": [attempt["cause"]["kind"] for attempt in report.get("attempts", [])[1:]],
+            "continuedSession": any(attempt.get("continuedSession") for attempt in attempts),
+            "stallInjected": any(request.get("stallInjected") for request in requests),
         }
         (output / "result.json").write_text(json.dumps(row, indent=2), encoding="utf-8")
         print(json.dumps(row), flush=True)
@@ -333,6 +419,9 @@ def model_origin(args):
     if args.ark_model:
         yield ""
         return
+    if args.minimax:
+        yield MINIMAX_ORIGIN
+        return
     if args.deepseek:
         yield "https://api.deepseek.com"
         return
@@ -341,8 +430,10 @@ def model_origin(args):
         port = address.getsockname()[1]
     origin = f"http://127.0.0.1:{port}"
     command = [args.llama, "-m", args.gguf, "--host", "127.0.0.1", "--port", str(port), "--alias", MODEL,
-               "--ctx-size", str(args.context), "--parallel", str(args.jobs), "--device", args.device, "-ngl", "999",
+               "--ctx-size", str(args.context), "--parallel", str(args.jobs), "--device", args.device, "-ngl", str(args.gpu_layers),
                "-ctk", "q8_0", "-ctv", "q8_0", "-fa", "on", "--jinja", "--reasoning", "off", "--no-webui"]
+    if args.tensor_split:
+        command.extend(["--split-mode", "layer", "--tensor-split", args.tensor_split])
     with (args.output / "llama.log").open("wb") as log:
         model = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
         try:
@@ -380,9 +471,12 @@ def main(args):
         "opencode": subprocess.check_output([args.opencode, "--version"], text=True).strip(),
         "loopWatch": json.loads((args.package / "package.json").read_text(encoding="utf-8"))["version"],
         "autoResume": json.loads((args.plugin / "package.json").read_text(encoding="utf-8"))["version"],
-        "model": args.ark_model or ("deepseek-flash" if args.deepseek else args.gguf.stem), "modelSha256": model_digest,
-        "budgetMs": args.budget_ms, "verifyReserveMs": RESERVE_MS, "concurrency": args.jobs, "cases": cases,
-        "stallAfterTool": args.stall_after_tool, "sourceHints": args.source_hints, "structuredLocalActions": args.local_tool_json,
+        "model": args.ark_model or (MINIMAX_MODEL if args.minimax else "deepseek-flash" if args.deepseek else args.gguf.stem),
+        "modelSha256": model_digest,
+        "budgetMs": args.budget_ms, "verifyReserveMs": args.reserve_ms, "concurrency": args.jobs, "cases": cases,
+        "idleTimeoutMs": args.idle_ms, "resumeSession": args.resume_session,
+        "stallAfterTool": args.stall_after_tool, "stallHangCases": args.stall_hang_cases,
+        "sourceHints": args.source_hints, "structuredLocalActions": args.local_tool_json, "lineEdits": args.line_edits,
         "summary": {system: {"verified": sum(row["verified"] for row in trials if row["system"] == system),
                              "attempted": len(cases)} for system in SYSTEMS},
         "trials": trials,
@@ -397,24 +491,36 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for option in ("repos", "opencode", "package", "plugin", "llama", "gguf", "output"):
         parser.add_argument("--" + option, required=option not in ("llama", "gguf"), type=lambda value: Path(value).resolve())
-    parser.add_argument("--cases", nargs="+", choices=tuple(CASES), default=list(CASES))
+    parser.add_argument("--cases", nargs="+", choices=tuple(CASES), default=list(ORIGINAL_CASES))
     parser.add_argument("--budget-ms", type=int, default=105_000)
+    parser.add_argument("--reserve-ms", type=int, default=RESERVE_MS)
+    parser.add_argument("--idle-ms", type=int, default=35_000)
+    parser.add_argument("--resume-session", action="store_true")
     parser.add_argument("--context", type=int, default=16_384)
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--device", default="Vulkan1")
+    parser.add_argument("--gpu-layers", type=int, default=999)
+    parser.add_argument("--tensor-split", help="Relative model allocation across explicitly listed GPUs")
     parser.add_argument("--hash-model", action="store_true")
     parser.add_argument("--preflight-only", action="store_true")
-    parser.add_argument("--deepseek", action="store_true")
+    providers = parser.add_mutually_exclusive_group()
+    providers.add_argument("--deepseek", action="store_true")
+    providers.add_argument("--minimax", action="store_true")
+    providers.add_argument("--ark-model", help="Use OpenCode's native provider with a configured Ark Coding Plan model")
     parser.add_argument("--local-tool-json", action="store_true", help="Use structured action output with the local model")
     parser.add_argument("--source-hints", action="store_true", help="Include a short excerpt of the buggy file in each prompt")
-    parser.add_argument("--ark-model", help="Use OpenCode's native provider with a configured Ark Coding Plan model")
+    parser.add_argument("--line-edits", action="store_true", help="Translate model-selected line ranges into native edit arguments")
     parser.add_argument("--stall-after-tool", action="store_true",
                         help="Hold the first model stream requested after a tool result open for up to 75 seconds")
+    parser.add_argument("--stall-hang-cases", action="store_true",
+                        help="Inject the same controlled stall only in the named historical hang cases")
     args = parser.parse_args()
-    if args.ark_model and (args.deepseek or args.stall_after_tool or not os.environ.get("ARK_API_KEY")):
+    if args.ark_model and (args.stall_after_tool or args.stall_hang_cases or not os.environ.get("ARK_API_KEY")):
         parser.error("--ark-model uses ARK_API_KEY and OpenCode's native transport")
     if not args.preflight_only and args.deepseek and not os.environ.get("DEEPSEEK_API_KEY"):
         parser.error("--deepseek uses DEEPSEEK_API_KEY from the environment")
-    if not args.preflight_only and not (args.deepseek or args.ark_model) and (not args.llama or not args.gguf):
+    if not args.preflight_only and args.minimax and not os.environ.get("MINIMAX_API_KEY"):
+        parser.error("--minimax uses MINIMAX_API_KEY from the environment")
+    if not args.preflight_only and not (args.deepseek or args.minimax or args.ark_model) and (not args.llama or not args.gguf):
         parser.error("Provide --llama and --gguf for local inference")
     main(args)

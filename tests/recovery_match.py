@@ -276,7 +276,7 @@ def verify(workspace, task, include_feedback=False):
         return 2
 
 
-def worker(binary, task, settle_ms, model, prompt):
+def worker(binary, task, settle_ms, model, prompt, session=None):
     env = {**os.environ, "OPENCODE_PASSWORD": token_urlsafe(24)}
     server = subprocess.Popen([binary, "serve", "--hostname", "127.0.0.1", "--port", "0", "--log-level", "info",
                                "--print-logs"], env=env, stdout=subprocess.PIPE, encoding="utf-8", errors="replace")
@@ -293,7 +293,9 @@ def worker(binary, task, settle_ms, model, prompt):
     reader.start()
     try:
         url = address.get(timeout=10)
-        result = subprocess.run([binary, "run", "--server", url, "--format", "json", "--model", f"fixture/{model}", prompt],
+        resume = ["--session", session] if session else []
+        title = ["--title", "Historical bug repair benchmark"] if task == "real-bug" and not session else []
+        result = subprocess.run([binary, "run", "--server", url, "--format", "json", "--model", f"fixture/{model}", *resume, *title, prompt],
                                 env=env)
         if task == "late-proof" and Path("answer.json").is_file():
             # Simulate an agent process staying alive after it saved the correct artifact.
@@ -332,7 +334,7 @@ export default { ...original, async setup(ctx) {
     return instrument.as_uri()
 
 
-def run_trial(binary, package, legacy_package, plugin, output, task, system, iteration, budget_ms, model_url):
+def run_trial(binary, package, legacy_package, plugin, output, task, system, iteration, budget_ms, model_url, resume_session):
     target = output / f"{task}-{iteration}-{system}"
     target.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="loop-watch-match-") as directory:
@@ -375,6 +377,8 @@ def run_trial(binary, package, legacy_package, plugin, output, task, system, ite
                                     attemptTimeoutMs=FAST_ATTEMPT_MS if system.endswith("-fast") else SCRIPTED_ATTEMPT_MS)
                     if system == "loop-watch-idle":
                         settings.update(idleTimeoutMs=IDLE_TIMEOUT_MS, idleStartupTimeoutMs=IDLE_STARTUP_TIMEOUT_MS)
+                        if resume_session:
+                            settings["resumeArgv"] = [*opencode, MODEL, "{{prompt}}", "{{session}}"]
                 if system == "loop-watch-live":
                     settings["liveVerifyIntervalMs"] = LIVE_VERIFY_INTERVAL_MS
                 plan.write_text(json.dumps(settings), encoding="utf-8")
@@ -421,6 +425,7 @@ def run_trial(binary, package, legacy_package, plugin, output, task, system, ite
                 "durationMs": recovery["durationMs"],
                 "initialEnd": recovery["attempts"][0]["execution"]["status"],
                 "initialDurationMs": recovery["attempts"][0]["execution"]["durationMs"],
+                "continuedSession": any(item.get("continuedSession") for item in recovery["attempts"]),
                 "stoppedOnLivePass": any(item.get("liveVerification", {}).get("stoppedOnPass") for item in recovery["attempts"]),
                 "agentTimedOut": any(item["execution"]["status"] == "timed-out" for item in recovery["attempts"])}
                if recovery else {}),
@@ -439,7 +444,8 @@ def main(args):
 
     def run(spec):
         task, system, iteration = spec
-        return run_trial(binary, package, legacy_package, plugin, output, task, system, iteration, args.budget_ms, args.model_url)
+        return run_trial(binary, package, legacy_package, plugin, output, task, system, iteration,
+                         args.budget_ms, args.model_url, args.resume_session)
 
     with ThreadPoolExecutor(max_workers=args.jobs) as executor:
         results = list(executor.map(run, trials))
@@ -484,6 +490,7 @@ if __name__ == "__main__":
     parser.add_argument("--package-dir", type=Path, default=ROOT)
     parser.add_argument("--legacy-package-dir", type=Path, help="Use the extracted older package for the loop-watch baseline")
     parser.add_argument("--model-url", help="Local llama.cpp URL for real generation once a fault is cleared")
+    parser.add_argument("--resume-session", action="store_true", help="Continue the native OpenCode session with loop-watch-idle")
     parser.add_argument("--model-label", default="qwen3-local", help="Model identifier recorded in the report")
     parser.add_argument("--output", type=Path, default=Path("results/recovery-match"))
     parser.add_argument("--tasks", nargs="+", choices=tuple(TASKS), default=list(DEFAULT_TASKS))
