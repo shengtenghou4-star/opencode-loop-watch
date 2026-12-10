@@ -90,6 +90,78 @@ test("an attempt limit leaves time to verify and restart a silent agent", async 
   assert.equal(report.attempts[1].check.verdict, "passed")
 })
 
+test("an idle attempt is independently checked before a bounded retry", async (t) => {
+  const idle = { idleTimeoutMs: 800, idleStartupTimeoutMs: 3_500, verifyReserveMs: 1_500 }
+  const stalled = await run(t, "silent", undefined, false, idle)
+  assert.equal(stalled.result.status, 0, stalled.result.stderr)
+  assert.equal(stalled.report.outcome, "recovered")
+  assert.equal(stalled.report.attempts[0].execution.status, "idle-timed-out")
+  assert.equal(stalled.report.attempts[0].execution.inactivity.events, 1)
+  assert.equal(stalled.report.attempts[0].check.verdict, "failed")
+  assert.equal(stalled.report.attempts[1].cause.kind, "idle-timeout")
+  assert.equal(stalled.report.attempts[1].check.verdict, "passed")
+  assert.equal(await readFile(join(stalled.workspace, "checkpoint.txt"), "utf8"), "Inputs validated\n")
+
+  const accepted = await run(t, "silent", undefined, true, idle)
+  assert.equal(accepted.result.status, 0, accepted.result.stderr)
+  assert.equal(accepted.report.attempts.length, 1)
+  assert.equal(accepted.report.attempts[0].execution.status, "idle-timed-out")
+  assert.equal(accepted.report.attempts[0].check.verdict, "passed")
+})
+
+test("a slow start uses its own budget and streamed work refreshes the idle deadline", async (t) => {
+  const argv = [process.execPath, "-e", `
+    const wait = require("node:timers/promises").setTimeout
+    async function work() {
+      await wait(800)
+      for (let index = 0; index < 5; index++) {
+        console.log(JSON.stringify({ type: "text", part: { text: String(index) } }))
+        await wait(200)
+      }
+    }
+    work()
+  `, "--", "{{prompt}}"]
+  const { result, report } = await run(t, "unused", [process.execPath, "-e", "process.exit(0)"], false, {
+    argv, idleTimeoutMs: 550, idleStartupTimeoutMs: 4_000,
+  })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(report.attempts.length, 1)
+  assert.equal(report.attempts[0].execution.status, "exited")
+  assert.equal(report.attempts[0].execution.inactivity.events, 5)
+  assert.ok(report.attempts[0].execution.inactivity.lastActivityMs > report.idleTimeoutMs)
+})
+
+test("unrelated output does not postpone idle recovery or bypass an inconclusive check", async (t) => {
+  const argv = [process.execPath, "-e", `
+    setInterval(() => {
+      console.log("heartbeat")
+      console.error("still connected")
+      console.log(JSON.stringify({ type: "step_start" }))
+      console.log(JSON.stringify({ type: "heartbeat", text: "still connected" }))
+    }, 100)
+  `, "--", "{{prompt}}"]
+  const { result, report } = await run(t, "unused", [process.execPath, "-e", "process.exit(2)"], false, {
+    argv, idleTimeoutMs: 500, idleStartupTimeoutMs: 1_250, verifyReserveMs: 1_500,
+  })
+  assert.equal(result.status, 1)
+  assert.equal(report.outcome, "inconclusive")
+  assert.equal(report.attempts.length, 1)
+  assert.equal(report.attempts[0].execution.status, "idle-timed-out")
+  assert.deepEqual(report.attempts[0].execution.inactivity, { events: 0, lastActivityMs: null })
+})
+
+test("continuous activity cannot extend the total agent budget", async (t) => {
+  const argv = [process.execPath, "-e", `
+    setInterval(() => console.log(JSON.stringify({ type: "text", part: { text: "working" } })), 100)
+  `, "--", "{{prompt}}"]
+  const { result, report } = await run(t, "unused", [process.execPath, "-e", "process.exit(0)"], false, {
+    argv, idleTimeoutMs: 700, idleStartupTimeoutMs: 4_000, timeoutMs: 4_000, verifyReserveMs: 1_500,
+  })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(report.attempts[0].execution.status, "timed-out")
+  assert.ok(report.attempts[0].execution.inactivity.events > 1)
+})
+
 test("reserve verifies a correct artifact even when its agent keeps running", async (t) => {
   const { result, report } = await run(t, "late-proof", undefined, false, {
     timeoutMs: 4_000, verifyTimeoutMs: 2_000, verifyReserveMs: 1_500,

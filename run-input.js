@@ -1,5 +1,6 @@
 import { createReadStream } from "node:fs"
 import { createInterface } from "node:readline"
+import { isAgentActivity } from "./run-activity.js"
 import { createRunDiagnostics } from "./run-diagnostics.js"
 
 export const agentLabels = { codex: "Codex", opencode: "OpenCode", claude: "Claude Code" }
@@ -12,7 +13,7 @@ export async function inspectRun(agent, path, onFinding, policy) {
   return report
 }
 
-export async function scanEvents(agent, input, onFinding, policy, onFileChange) {
+export async function scanEvents(agent, input, onFinding, policy, { onFileChange, onActivity } = {}) {
   const lines = createInterface({ input, crlfDelay: Infinity })
   const diagnostics = createRunDiagnostics(agent, policy, onFileChange)
   let ignoredLines = 0
@@ -32,6 +33,7 @@ export async function scanEvents(agent, input, onFinding, policy, onFileChange) 
       continue
     }
     for (const finding of diagnostics.observe(raw, line)) onFinding?.(finding)
+    if (onActivity && isAgentActivity(agent, raw)) onActivity()
   }
   return { ...diagnostics.report(), ignoredLines }
 }

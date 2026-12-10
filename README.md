@@ -20,6 +20,8 @@ The default plan retries once after a confirmed loop with the original task and 
 | --- | --- |
 | `retryOnVerificationFailure` | Retry when the independent check rejects the output after a clean agent exit with a valid trace or a live verification stop. |
 | `attemptTimeoutMs` | Limit each agent attempt separately and allow recovery if it times out and the check finds incomplete work. |
+| `idleTimeoutMs` | Stop an attempt after this long without supported agent activity. Retry if the verifier finds incomplete work. |
+| `idleStartupTimeoutMs` | Optionally set a separate window before the first work event. Defaults to `idleTimeoutMs`. |
 | `fallbackArgv` | Run one final attempt with a user-selected command after a retry leaves another recovery condition. |
 | `verifyReserveMs` | Shorten the agent's deadline to leave time for its independent verifier inside the total budget. |
 | `liveVerifyIntervalMs` | Check after completed edit events while the agent is still running. A pass requests a stop and triggers a fresh check after shutdown. |
@@ -43,6 +45,8 @@ The expanded plan passed 10 of 12 controlled OpenCode trials. The v0.9 package p
 The reserved verification window accepted 3 of 3 correct outputs before the deadline when the agent stayed alive. The previous package accepted none before the deadline. See the [verifier evidence and local coding-model trials](docs/verifier-evidence.md).
 
 The optional live check stops work once the output passes and then checks it again after shutdown. In three OpenCode trials where the worker stayed alive after writing the answer, all outputs passed and median time to acceptance fell from 12.70 s to 4.97 s. Use a read-only verifier that can check partial output. Run the [live demo](examples/recover/live-plan.json) with the same command in a fresh scratch directory. See the [timing comparison and reproduction commands](docs/live-verification.md).
+
+Inactivity recovery cut median time to acceptance from 17.08 s to 11.02 s in three controlled silent OpenCode trials and completed all three paced runs. Use separate startup and inactivity windows, and let the verifier check saved output before any retry. Try the [offline inactivity demo](examples/recover/idle-plan.json) or see the [comparison with fixed timeouts and Auto Resume](docs/inactivity-recovery.md).
 
 ## Guard a live run
 

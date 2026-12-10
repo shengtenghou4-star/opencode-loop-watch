@@ -14,6 +14,7 @@ const recoveryGuidance = {
   "repeated-launch-failure": "Investigate why the command could not start. Use an available tool or a different approach.",
   "verification-failed": "The independent check found incomplete or incorrect output. Inspect the current result, correct it, and verify the change before finishing.",
   "attempt-timeout": "The previous attempt hit its time limit. Start with the smallest unfinished part and verify it before expanding the scope.",
+  "idle-timeout": "The previous attempt stopped emitting work events. Inspect the saved work and resume from the last completed step.",
 }
 
 function argv(value, field, withPrompt = false) {
@@ -54,6 +55,10 @@ export async function readRecoveryPlan(path) {
   const verifyTimeoutMs = timeout(plan.verifyTimeoutMs, 60_000, "verifyTimeoutMs")
   const verifyReserveMs = plan.verifyReserveMs == null || plan.verifyReserveMs === 0
     ? 0 : timeout(plan.verifyReserveMs, 0, "verifyReserveMs")
+  const idleTimeoutMs = plan.idleTimeoutMs == null ? null : timeout(plan.idleTimeoutMs, null, "idleTimeoutMs")
+  if (idleTimeoutMs === null && plan.idleStartupTimeoutMs != null) {
+    throw new Error("idleStartupTimeoutMs requires idleTimeoutMs.")
+  }
   if (verifyReserveMs >= timeoutMs || verifyReserveMs > verifyTimeoutMs) {
     throw new Error("verifyReserveMs must be below timeoutMs and at most verifyTimeoutMs.")
   }
@@ -62,7 +67,8 @@ export async function readRecoveryPlan(path) {
     retry: plan.recoveryArgv == null ? initial : argv(plan.recoveryArgv, "recoveryArgv", true),
     fallback: plan.fallbackArgv == null ? null : argv(plan.fallbackArgv, "fallbackArgv", true),
     verify: argv(plan.verify, "verify"), stopOn: [...new Set(stopOn)],
-    timeoutMs, verifyTimeoutMs, verifyReserveMs,
+    timeoutMs, verifyTimeoutMs, verifyReserveMs, idleTimeoutMs,
+    idleStartupTimeoutMs: idleTimeoutMs == null ? null : timeout(plan.idleStartupTimeoutMs, idleTimeoutMs, "idleStartupTimeoutMs"),
     liveVerifyIntervalMs: plan.liveVerifyIntervalMs == null
       ? null : timeout(plan.liveVerifyIntervalMs, null, "liveVerifyIntervalMs"),
     attemptTimeoutMs: timeout(plan.attemptTimeoutMs, 2_147_483_647, "attemptTimeoutMs"),
@@ -88,6 +94,7 @@ function recoveryCause(plan, { execution, trigger, diagnostics, check, liveVerif
   if (check.verdict !== "failed") return null
   const finding = trigger ?? diagnostics?.findings.find(({ kind }) => plan.stopOn.includes(kind))
   if (finding) return finding
+  if (execution.status === "idle-timed-out") return { kind: "idle-timeout" }
   if (execution.status === "timed-out" && plan.retryOnTimeout) return { kind: "attempt-timeout" }
   const endedForCheck = liveVerification?.stoppedOnPass || (execution.status === "exited" && execution.exitCode === 0 && diagnostics)
   if (plan.retryOnVerificationFailure && endedForCheck) {
@@ -200,6 +207,7 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
     try {
       report = await guard(expandArguments(command, { ...variables, prompt }), {
         agent: plan.agent, stopOn: plan.stopOn, cwd, signal, timeoutMs: attemptTime, onFinding,
+        idleTimeoutMs: plan.idleTimeoutMs, idleStartupTimeoutMs: plan.idleStartupTimeoutMs,
         onFileChange: live?.onFileChange,
       })
     } finally {
@@ -242,5 +250,7 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
     : final.check.verdict === "passed" ? (attempts.length > 1 ? "recovered" : "completed")
       : final.check.verdict
   return { reportType: "loop-watch-recovery", version: 1, agent: plan.agent, outcome, attempts,
-    timeoutMs: plan.timeoutMs, verifyReserveMs: plan.verifyReserveMs, durationMs: Math.round(performance.now() - started) }
+    timeoutMs: plan.timeoutMs, verifyReserveMs: plan.verifyReserveMs, durationMs: Math.round(performance.now() - started),
+    ...(plan.idleTimeoutMs ? { idleTimeoutMs: plan.idleTimeoutMs, idleStartupTimeoutMs: plan.idleStartupTimeoutMs } : {}),
+  }
 }

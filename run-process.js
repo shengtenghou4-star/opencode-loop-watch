@@ -35,7 +35,10 @@ function stopTree(child) {
   }
 }
 
-export async function runProcess(argv, { cwd, env, stdout, stderr, timeoutMs, signal, consumeStdout, quietStderr }) {
+export async function runProcess(argv, {
+  cwd, env, stdout, stderr, timeoutMs, idleTimeoutMs, idleStartupTimeoutMs = idleTimeoutMs,
+  signal, consumeStdout, quietStderr,
+}) {
   const started = performance.now()
   let output
   let errors
@@ -52,19 +55,34 @@ export async function runProcess(argv, { cwd, env, stdout, stderr, timeoutMs, si
     let launchError
     let closed = false
     let stopping
+    const inactivity = idleTimeoutMs == null ? null : { events: 0, lastActivityMs: null }
+    let idleTimer
     const stop = (reason) => {
       if (closed || status !== "exited" || !child.pid) return false
       if (child.exitCode !== null || child.signalCode !== null) {
-        if (reason === "stopped") return false
+        if (reason === "stopped" || reason === "idle-timed-out") return false
         child.stdout?.destroy()
       } else {
         stopping = stopTree(child)
       }
       status = reason
+      clearTimeout(idleTimer)
       return true
     }
+    const onIdle = () => stop("idle-timed-out")
+    const markActivity = inactivity && (() => {
+      if (closed || status !== "exited") return
+      inactivity.lastActivityMs = Math.round(performance.now() - started)
+      if (inactivity.events++ === 0) {
+        clearTimeout(idleTimer)
+        idleTimer = setTimeout(onIdle, idleTimeoutMs)
+      } else {
+        idleTimer.refresh()
+      }
+    })
     const abort = () => stop("canceled")
     const timeout = timeoutMs == null ? undefined : setTimeout(() => stop("timed-out"), timeoutMs)
+    if (inactivity) idleTimer = setTimeout(onIdle, idleStartupTimeoutMs)
     signal?.addEventListener("abort", abort, { once: true })
     const finished = new Promise((resolve) => {
       child.once("error", (error) => {
@@ -74,23 +92,25 @@ export async function runProcess(argv, { cwd, env, stdout, stderr, timeoutMs, si
       child.once("close", (code, childSignal) => {
         closed = true
         clearTimeout(timeout)
+        clearTimeout(idleTimer)
         signal?.removeEventListener("abort", abort)
         resolve({
           status: childSignal && status === "exited" ? "terminated" : status,
           exitCode: code, durationMs: Math.round(performance.now() - started),
           ...(launchError ? { errorCode: launchError } : {}),
+          ...(inactivity ? { inactivity } : {}),
         })
       })
     })
     try {
-      const consumed = consumeStdout?.(child.stdout, () => stop("stopped"))
+      const consumed = consumeStdout?.(child.stdout, () => stop("stopped"), markActivity)
       const [result] = await Promise.all([finished, consumed])
       return result
     } catch (error) {
       stop("output-error")
       child.stdout?.destroy()
       const result = await finished
-      if (error.code === "ERR_STREAM_PREMATURE_CLOSE" && ["timed-out", "canceled"].includes(result.status)) return result
+      if (error.code === "ERR_STREAM_PREMATURE_CLOSE" && ["timed-out", "idle-timed-out", "canceled"].includes(result.status)) return result
       throw error
     } finally {
       await stopping

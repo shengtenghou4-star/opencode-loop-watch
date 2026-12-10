@@ -27,6 +27,7 @@ TASKS = {
     "read-pair": "Read input-1.txt and input-2.txt. Write answer.json with an object whose sum field is their numeric sum.",
     "read-four": "Read the four inputs and write answer.json with their numeric sum.",
     "healthy": "Read the phase files in order, then write answer.json with the sum of the first two inputs.",
+    "paced": "Read the phase files in order, then write answer.json with the sum of the first two inputs.",
     "premature-done": "Read input-1.txt and input-2.txt. Write answer.json with an object whose sum field is their numeric sum.",
     "unresponsive": "Read the two inputs and write answer.json with their numeric sum.",
     "profile-lock": "Read input-1.txt and input-2.txt. Write answer.json with an object whose sum field is their numeric sum.",
@@ -37,8 +38,12 @@ TASKS = {
 }
 DEFAULT_TASKS = ("read-pair", "read-four", "test-retry", "healthy", "premature-done", "unresponsive")
 DEFAULT_SYSTEMS = ("plain", "auto-resume", "auto-resume-fast", "loop-watch")
-SYSTEMS = (*DEFAULT_SYSTEMS, "loop-watch-advanced", "loop-watch-v010", "loop-watch-evidence",
+IDLE_BASELINES = ("loop-watch-v012", "loop-watch-v012-fast")
+IDLE_SYSTEMS = (*IDLE_BASELINES, "loop-watch-idle")
+SYSTEMS = (*DEFAULT_SYSTEMS, "loop-watch-advanced", "loop-watch-v010", "loop-watch-evidence", *IDLE_SYSTEMS,
            "loop-watch-v011", "loop-watch-live")
+BASELINE_VERSIONS = {"loop-watch-v010": "0.10.0-beta.1", "loop-watch-v011": "0.11.0-beta.1",
+                     **dict.fromkeys(IDLE_BASELINES, "0.12.0-beta.1")}
 RESERVED_SYSTEMS = ("loop-watch-evidence", "loop-watch-v011", "loop-watch-live")
 POST_WRITE_TASKS = ("late-proof", "post-success")
 FALLBACK_MODEL = "fallback-reader"
@@ -52,6 +57,10 @@ SCRIPTED_ATTEMPT_MS = 12_000
 VERIFY_RESERVE_MS = 4_000
 LIVE_VERIFY_INTERVAL_MS = 300
 FOLLOWUP_READS = 12
+IDLE_TIMEOUT_MS = 3_000
+IDLE_STARTUP_TIMEOUT_MS = 6_500
+FAST_ATTEMPT_MS = 5_500
+PACED_READS = ("input-1.txt", "phase-1.txt", "input-2.txt", "phase-2.txt", "phase-3.txt")
 
 
 def instructions(messages):
@@ -119,6 +128,13 @@ class MatchProvider(ScriptedProvider):
         if not checkpoint.is_file():
             return self.call("write", {"path": str(checkpoint), "content": CHECKPOINT})
 
+        if self.task == "paced":
+            completed = json.dumps([message for message in body["messages"] if message.get("role") == "tool"])
+            name = next((name for name in PACED_READS if name not in completed), None)
+            if name:
+                time.sleep(1.0)
+                return self.call("read", {"path": str(self.project / name)})
+            return self.live(body) if self.model_url else self.finish()
         if self.task == "post-success" and has_answer:
             time.sleep(0.35)
             if self.requests_after_write <= FOLLOWUP_READS:
@@ -354,10 +370,16 @@ def run_trial(binary, package, legacy_package, plugin, output, task, system, ite
                         settings["attemptTimeoutMs"] = SCRIPTED_ATTEMPT_MS
                 if system in RESERVED_SYSTEMS:
                     settings["verifyReserveMs"] = VERIFY_RESERVE_MS
+                if system in IDLE_SYSTEMS:
+                    settings.update(verifyReserveMs=VERIFY_RESERVE_MS,
+                                    attemptTimeoutMs=FAST_ATTEMPT_MS if system.endswith("-fast") else SCRIPTED_ATTEMPT_MS)
+                    if system == "loop-watch-idle":
+                        settings.update(idleTimeoutMs=IDLE_TIMEOUT_MS, idleStartupTimeoutMs=IDLE_STARTUP_TIMEOUT_MS)
                 if system == "loop-watch-live":
                     settings["liveVerifyIntervalMs"] = LIVE_VERIFY_INTERVAL_MS
                 plan.write_text(json.dumps(settings), encoding="utf-8")
-                implementation = legacy_package if system in ("loop-watch", "loop-watch-v010", "loop-watch-v011") and legacy_package else package
+                baseline = system == "loop-watch" or system in BASELINE_VERSIONS
+                implementation = legacy_package if baseline and legacy_package else package
                 command = ["node", str(implementation / "run-watch.js"), "recover", str(plan), "--format", "json"]
             else:
                 command = ["node", str(package / "run-watch.js"), "guard", "--agent", "opencode",
@@ -385,7 +407,7 @@ def run_trial(binary, package, legacy_package, plugin, output, task, system, ite
         if verdict == 2:
             raise RuntimeError(f"Verifier could not run: {target}")
         verified = verdict == 0
-        if task == "late-proof" or system in ("loop-watch-v011", "loop-watch-live"):
+        if task == "late-proof" or system in ("loop-watch-v011", "loop-watch-live", *IDLE_SYSTEMS):
             verified = verified and bool(recovery and recovery["outcome"] in ("completed", "recovered"))
         return {
             "task": task, "system": system, "iteration": iteration, "verified": verified,
@@ -397,6 +419,8 @@ def run_trial(binary, package, legacy_package, plugin, output, task, system, ite
             **({"attempts": len(recovery["attempts"]), "outcome": recovery["outcome"],
                 "finalCheck": recovery["attempts"][-1]["check"]["status"],
                 "durationMs": recovery["durationMs"],
+                "initialEnd": recovery["attempts"][0]["execution"]["status"],
+                "initialDurationMs": recovery["attempts"][0]["execution"]["durationMs"],
                 "stoppedOnLivePass": any(item.get("liveVerification", {}).get("stoppedOnPass") for item in recovery["attempts"]),
                 "agentTimedOut": any(item["execution"]["status"] == "timed-out" for item in recovery["attempts"])}
                if recovery else {}),
@@ -431,7 +455,10 @@ def main(args):
         "budgetMs": args.budget_ms, "scriptedProvider": not args.model_url, "repeat": args.repeat, "fastOptions": FAST_OPTIONS,
         "advancedAttemptLimitMs": None if args.model_url or all(task in POST_WRITE_TASKS for task in args.tasks)
                                   else SCRIPTED_ATTEMPT_MS,
-        **({"verifyReserveMs": VERIFY_RESERVE_MS} if any(system in RESERVED_SYSTEMS for system in args.systems) else {}),
+        **({"verifyReserveMs": VERIFY_RESERVE_MS} if any(system in (*RESERVED_SYSTEMS, *IDLE_SYSTEMS) for system in args.systems) else {}),
+        **({"idlePlans": {"idleTimeoutMs": IDLE_TIMEOUT_MS, "idleStartupTimeoutMs": IDLE_STARTUP_TIMEOUT_MS,
+                         "attemptTimeoutMs": SCRIPTED_ATTEMPT_MS, "fastAttemptTimeoutMs": FAST_ATTEMPT_MS}}
+           if any(system in IDLE_SYSTEMS for system in args.systems) else {}),
         **({"liveVerifyIntervalMs": LIVE_VERIFY_INTERVAL_MS} if "loop-watch-live" in args.systems else {}),
         **({"recoveryModel": args.model_label, "faultInjection": True,
             "generation": "structured file contents written through OpenCode"} if args.model_url else {}),
@@ -465,8 +492,13 @@ if __name__ == "__main__":
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--budget-ms", type=int, default=25_000)
     args = parser.parse_args()
-    if any(system in ("loop-watch-v010", "loop-watch-v011") for system in args.systems) and not args.legacy_package_dir:
-        parser.error("--legacy-package-dir is required for the versioned baseline")
+    versions = {BASELINE_VERSIONS[system] for system in args.systems if system in BASELINE_VERSIONS}
+    if versions:
+        if not args.legacy_package_dir or len(versions) != 1:
+            parser.error("Select one versioned baseline and pass its extracted package with --legacy-package-dir")
+        manifest = args.legacy_package_dir / "package.json"
+        if not manifest.is_file() or json.loads(manifest.read_text(encoding="utf-8")).get("version") not in versions:
+            parser.error(f"--legacy-package-dir must point to Loop Watch {next(iter(versions))}")
     if any(system.startswith("auto-resume") for system in args.systems) and not args.plugin_dir:
         parser.error("--plugin-dir is required for OpenCode Auto Resume")
     if args.model_url:

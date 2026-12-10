@@ -1,6 +1,6 @@
 {
   "name": "opencode-loop-watch",
-  "version": "0.12.0-beta.1",
+  "version": "0.13.0-beta.1",
   "description": "Recover stuck coding agents, verify their output, and benchmark Codex, OpenCode, and Claude Code.",
   "type": "module",
   "license": "MIT",
@@ -17,7 +17,7 @@
   },
   "files": [
     "tui.js", "read-loop.js", "shell-read.js", "install.js",
-    "run-watch.js", "run-input.js", "run-events.js", "run-claude.js", "run-diagnostics.js", "run-report.js", "run-compare.js",
+    "run-watch.js", "run-input.js", "run-events.js", "run-activity.js", "run-claude.js", "run-diagnostics.js", "run-report.js", "run-compare.js",
     "run-process.js", "run-guard.js", "run-evaluate.js", "run-recover.js", "bench-config.js", "bench-run.js",
     "examples/bench", "examples/guard", "examples/evaluate", "examples/recover",
     "demo/loop-watch.gif", "demo/run-report.html", "demo/run-report.png", "demo/comparison.html", "demo/comparison.png",
@@ -25,7 +25,8 @@
     "docs/recovery-match.md", "demo/recovery-match.json", "docs/bounded-recovery.md",
     "demo/bounded-recovery.json", "demo/bounded-recovery-models.json",
     "docs/verifier-evidence.md", "demo/verifier-evidence.json",
-    "docs/live-verification.md", "demo/live-verification.json"
+    "docs/live-verification.md", "demo/live-verification.json",
+    "docs/inactivity-recovery.md", "demo/inactivity-recovery.json"
   ],
   "keywords": ["codex", "opencode", "claude-code", "opencode-plugin", "coding-agent", "benchmark", "context-compaction"],
   "scripts": {

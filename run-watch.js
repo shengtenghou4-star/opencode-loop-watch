@@ -39,7 +39,10 @@ Usage: loop-watch evaluate manifest.json [--format <text|json|html>]`
 const recoverHelp = `Run and verify a task, then apply the bounded recovery plan if the output still fails.
 Usage: loop-watch recover plan.json [--format <text|json>]
 Use a plan with the task prompt, JSONL agent argv, and an independent verify command.`
-const recoveryLabels = { ...findingTitles, "verification-failed": "Verification failed", "attempt-timeout": "Attempt time limit" }
+const recoveryLabels = {
+  ...findingTitles, "verification-failed": "Verification failed", "attempt-timeout": "Attempt time limit",
+  "idle-timeout": "No agent activity",
+}
 
 function printReport(report) {
   const { activity } = report
