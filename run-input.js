@@ -13,7 +13,7 @@ export async function inspectRun(agent, path, onFinding, policy) {
   return report
 }
 
-export async function scanEvents(agent, input, onFinding, policy, { onFileChange, onActivity } = {}) {
+export async function scanEvents(agent, input, onFinding, policy, { onFileChange, onActivity, onSession } = {}) {
   const lines = createInterface({ input, crlfDelay: Infinity })
   const diagnostics = createRunDiagnostics(agent, policy, onFileChange)
   let ignoredLines = 0
@@ -32,6 +32,8 @@ export async function scanEvents(agent, input, onFinding, policy, { onFileChange
       ignoredLines++
       continue
     }
+    if (onSession && agent === "opencode" && raw.type === "step_start" &&
+        typeof raw.sessionID === "string" && /^ses_[A-Za-z0-9_-]{1,120}$/.test(raw.sessionID)) onSession(raw.sessionID)
     for (const finding of diagnostics.observe(raw, line)) onFinding?.(finding)
     if (onActivity && isAgentActivity(agent, raw)) onActivity()
   }

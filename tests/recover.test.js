@@ -109,6 +109,36 @@ test("an idle attempt is independently checked before a bounded retry", async (t
   assert.equal(accepted.report.attempts[0].check.verdict, "passed")
 })
 
+test("OpenCode recovery continues the first observed session, with a cold fallback if needed", async (t) => {
+  const argv = [process.execPath, "-e", `
+    require("node:fs").writeFileSync("checkpoint.txt", "Inputs validated\\n")
+    for (const sessionID of ["--bad", "ses_root-1", "ses_nested-2"]) {
+      console.log(JSON.stringify({ type: "step_start", sessionID }))
+    }
+    process.stdin.resume()
+    setInterval(() => {}, 1000)
+  `, "--", "{{prompt}}"]
+  const resume = [process.execPath, "-e", `
+    if (process.argv[1] !== "ses_root-1" || process.argv[2].includes("Write the verified answer.")) process.exit(9)
+    require("node:fs").writeFileSync("answer.json", '{"sum":9}')
+  `, "--", "{{session}}", "{{prompt}}"]
+  const config = { argv, resumeArgv: resume, idleTimeoutMs: 750, idleStartupTimeoutMs: 3500, verifyReserveMs: 1500 }
+  const continued = await run(t, "unused", undefined, false, config)
+  assert.equal(continued.result.status, 0, continued.result.stderr)
+  assert.equal(continued.report.attempts[1].continuedSession, true)
+  assert.equal(continued.report.attempts[1].check.verdict, "passed")
+  assert.doesNotMatch(continued.result.stdout, /ses_root-1/)
+
+  const fallback = await run(t, "unused", undefined, false, {
+    ...config, resumeArgv: [process.execPath, "-e", "process.exit(9)", "--", "{{session}}", "{{prompt}}"],
+    fallbackArgv: [process.execPath, agent, "{{prompt}}", "clean"],
+  })
+  assert.equal(fallback.result.status, 0, fallback.result.stderr)
+  assert.deepEqual(fallback.report.attempts.map(({ phase }) => phase), ["initial", "retry", "fallback"])
+  assert.equal(fallback.report.attempts[1].continuedSession, true)
+  assert.equal(fallback.report.attempts[2].check.verdict, "passed")
+})
+
 test("a slow start uses its own budget and streamed work refreshes the idle deadline", async (t) => {
   const argv = [process.execPath, "-e", `
     const wait = require("node:timers/promises").setTimeout

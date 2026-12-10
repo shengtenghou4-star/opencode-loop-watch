@@ -1,6 +1,6 @@
 {
   "name": "opencode-loop-watch",
-  "version": "0.13.0-beta.1",
+  "version": "0.14.0-beta.1",
   "description": "Recover stuck coding agents, verify their output, and benchmark Codex, OpenCode, and Claude Code.",
   "type": "module",
   "license": "MIT",
@@ -26,7 +26,8 @@
     "demo/bounded-recovery.json", "demo/bounded-recovery-models.json",
     "docs/verifier-evidence.md", "demo/verifier-evidence.json",
     "docs/live-verification.md", "demo/live-verification.json",
-    "docs/inactivity-recovery.md", "demo/inactivity-recovery.json"
+    "docs/inactivity-recovery.md", "demo/inactivity-recovery.json",
+    "docs/session-recovery.md"
   ],
   "keywords": ["codex", "opencode", "claude-code", "opencode-plugin", "coding-agent", "benchmark", "context-compaction"],
   "scripts": {

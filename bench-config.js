@@ -65,5 +65,5 @@ export async function readBenchConfig(path) {
 }
 
 export function expandArguments(argv, placeholders) {
-  return argv.map((argument) => argument.replace(/\{\{(suite|workspace|prompt)\}\}/g, (match, key) => placeholders[key] ?? match))
+  return argv.map((argument) => argument.replace(/\{\{(suite|workspace|prompt|session)\}\}/g, (match, key) => placeholders[key] ?? match))
 }
