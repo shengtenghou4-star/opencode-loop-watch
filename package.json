@@ -1,6 +1,6 @@
 {
   "name": "opencode-loop-watch",
-  "version": "0.16.0-beta.2",
+  "version": "0.16.0-beta.3",
   "description": "Recover stuck coding agents, verify their output, and benchmark Codex, OpenCode, and Claude Code.",
   "type": "module",
   "license": "MIT",

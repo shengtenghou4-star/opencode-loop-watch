@@ -15,6 +15,8 @@ If the initial run never reports a session, the configured ordinary retry is use
 
 Set `resumeOnVerificationFailure: true` with `retryOnVerificationFailure: true` and `verifierFeedback: true` to continue the same session when the initial attempt fails its check and the verifier supplies structured feedback. The agent can review its original edit and the new observation in one conversation.
 
+With `resumeFallbackOnNewFeedback: true` and a configured `fallbackArgv`, the last attempt can continue the existing session after an interrupted run has already been resumed. The resumed worker must have exited normally and the verifier must report a new observation. This gives the model one verification-led correction in that session within the existing attempt count. The configured fallback command still handles a repeated failure or an interrupted retry.
+
 The native OpenCode smoke test exercised a silent run after a saved checkpoint. Loop Watch stopped the original process, continued its session in a new worker, and verified the resulting artifact. Run the scripted smoke test with the pinned OpenCode executable.
 
 ```sh

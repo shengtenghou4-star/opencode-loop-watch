@@ -25,6 +25,7 @@ The default plan retries once after a confirmed loop with the original task and 
 | `modelProgress` | Accept verified progress counters from a trusted model adapter while an agent is still waiting for a reply. |
 | `modelGenerationIdleMs` | Apply a shorter idle window between generated chunks when the adapter reports the generation phase and response completion. |
 | `resumeOnVerificationFailure` | Continue the OpenCode session with the independent verifier's feedback after a failed check. |
+| `resumeFallbackOnNewFeedback` | Use the final attempt for a same-session correction when a resumed run exits and exposes a new verification failure. |
 | `resumeArgv` | Continue an observed OpenCode session after a timeout when independent verification finds unfinished work. |
 | `fallbackArgv` | Run one final attempt with a user-selected command after a retry leaves another recovery condition. |
 | `verifyReserveMs` | Shorten the agent's deadline to leave time for its independent verifier inside the total budget. |

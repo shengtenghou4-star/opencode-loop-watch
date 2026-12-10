@@ -64,6 +64,7 @@ export async function readRecoveryPlan(path) {
   const modelGenerationIdleMs = plan.modelGenerationIdleMs == null
     ? null : timeout(plan.modelGenerationIdleMs, null, "modelGenerationIdleMs")
   const resumeOnVerificationFailure = optionalFlag(plan.resumeOnVerificationFailure, "resumeOnVerificationFailure")
+  const resumeFallbackOnNewFeedback = optionalFlag(plan.resumeFallbackOnNewFeedback, "resumeFallbackOnNewFeedback")
   if (idleTimeoutMs === null && plan.idleStartupTimeoutMs != null) {
     throw new Error("idleStartupTimeoutMs requires idleTimeoutMs.")
   }
@@ -74,6 +75,9 @@ export async function readRecoveryPlan(path) {
   if (resumeOnVerificationFailure && (!resume || plan.retryOnVerificationFailure !== true || plan.verifierFeedback !== true)) {
     throw new Error("resumeOnVerificationFailure requires resumeArgv, retryOnVerificationFailure and verifierFeedback.")
   }
+  if (resumeFallbackOnNewFeedback && (!resumeOnVerificationFailure || plan.fallbackArgv == null)) {
+    throw new Error("resumeFallbackOnNewFeedback requires resumeOnVerificationFailure and fallbackArgv.")
+  }
   if (verifyReserveMs >= timeoutMs || verifyReserveMs > verifyTimeoutMs) {
     throw new Error("verifyReserveMs must be below timeoutMs and at most verifyTimeoutMs.")
   }
@@ -82,7 +86,8 @@ export async function readRecoveryPlan(path) {
     retry: plan.recoveryArgv == null ? initial : argv(plan.recoveryArgv, "recoveryArgv", true),
     fallback: plan.fallbackArgv == null ? null : argv(plan.fallbackArgv, "fallbackArgv", true),
     verify: argv(plan.verify, "verify"), stopOn: [...new Set(stopOn)],
-    timeoutMs, verifyTimeoutMs, verifyReserveMs, idleTimeoutMs, modelProgress, modelGenerationIdleMs, resumeOnVerificationFailure,
+    timeoutMs, verifyTimeoutMs, verifyReserveMs, idleTimeoutMs, modelProgress, modelGenerationIdleMs,
+    resumeOnVerificationFailure, resumeFallbackOnNewFeedback,
     idleStartupTimeoutMs: idleTimeoutMs == null ? null : timeout(plan.idleStartupTimeoutMs, idleTimeoutMs, "idleStartupTimeoutMs"),
     liveVerifyIntervalMs: plan.liveVerifyIntervalMs == null
       ? null : timeout(plan.liveVerifyIntervalMs, null, "liveVerifyIntervalMs"),
@@ -217,7 +222,6 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
   const attempts = []
   let lastFeedback = null
   let observedSession = null
-  let useGenerationDeadline = true
 
   async function attempt(phase, command, prompt, cause = null, session = null) {
     const attemptTime = Math.max(1, Math.min(agentTime(), plan.attemptTimeoutMs))
@@ -227,12 +231,12 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
       timeLeft: () => Math.max(0, Math.min(plan.verifyTimeoutMs, agentTime(), Math.floor(endsAt - performance.now()))),
     }) : null
     let report
-    observedSession = null
+    observedSession = session
     try {
       report = await guard(expandArguments(command, { ...variables, prompt, session }), {
         agent: plan.agent, stopOn: plan.stopOn, cwd, signal, timeoutMs: attemptTime, onFinding,
         idleTimeoutMs: plan.idleTimeoutMs, idleStartupTimeoutMs: plan.idleStartupTimeoutMs,
-        modelProgress: plan.modelProgress, modelGenerationIdleMs: useGenerationDeadline ? plan.modelGenerationIdleMs : null,
+        modelProgress: plan.modelProgress, modelGenerationIdleMs: phase === "initial" ? plan.modelGenerationIdleMs : null,
         onFileChange: live?.onFileChange,
         onSession: plan.resume && phase === "initial" ? (id) => { observedSession ??= id } : undefined,
       })
@@ -257,6 +261,11 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
           check.reportedFailures = lastFeedback.failures.length
           check.repeatedFailures = countRepeatedFailures(previousFeedback, lastFeedback)
         }
+        if (plan.resumeFallbackOnNewFeedback && lastFeedback) {
+          check.newFeedback = lastFeedback.failures.length
+            ? check.reportedFailures > check.repeatedFailures
+            : lastFeedback.hint !== previousFeedback?.hint
+        }
       }
     }
     const trial = { phase, cause, feedbackIncluded, execution: report.execution, trigger: report.trigger,
@@ -271,10 +280,13 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
     const cause = recoveryCause(plan, final)
     if (!command || !cause || signal?.aborted || !agentTime()) break
     onRetry?.(cause, phase)
-    if (cause.source === "model-generation") useGenerationDeadline = false
     const resumeWithFeedback = cause.kind === "verification-failed" && plan.resumeOnVerificationFailure && lastFeedback
     const resumeAfterTimeout = ["idle-timeout", "attempt-timeout"].includes(cause.kind)
-    const session = phase === "retry" && (resumeAfterTimeout || resumeWithFeedback) ? observedSession : null
+    const resumeFallback = phase === "fallback" && plan.resumeFallbackOnNewFeedback && resumeWithFeedback &&
+      final.continuedSession && final.cause.kind !== "verification-failed" && final.check.newFeedback &&
+      final.execution.status === "exited" && final.execution.exitCode === 0
+    const resumeRetry = phase === "retry" && (resumeAfterTimeout || resumeWithFeedback)
+    const session = resumeRetry || resumeFallback ? observedSession : null
     const prompt = recoveryPrompt(plan.prompt, cause, lastFeedback, final.check.repeatedFailures, Boolean(session))
     final = await attempt(phase, session ? plan.resume : command, prompt, cause, session)
   }
@@ -287,5 +299,6 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
     ...(plan.modelProgress ? { modelProgress: true } : {}),
     ...(plan.modelGenerationIdleMs ? { modelGenerationIdleMs: plan.modelGenerationIdleMs } : {}),
     ...(plan.resumeOnVerificationFailure ? { resumeOnVerificationFailure: true } : {}),
+    ...(plan.resumeFallbackOnNewFeedback ? { resumeFallbackOnNewFeedback: true } : {}),
   }
 }

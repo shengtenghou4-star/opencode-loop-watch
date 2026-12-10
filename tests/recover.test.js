@@ -242,16 +242,60 @@ test("concrete verifier feedback can continue the session after an incorrect edi
     }`]
   const resumeArgv = [process.execPath, "-e", `
     if (process.argv[1] !== "ses_incorrect-edit" || !process.argv[2].includes("observed 0; expected -3")) process.exit(9)
-    require("node:fs").writeFileSync("answer.json", '{"sum":9}')
+    console.log(JSON.stringify({ type: "loop-watch.model-progress", processed: 1, phase: "generation" }))
+    setTimeout(() => require("node:fs").writeFileSync("answer.json", '{"sum":9}'), 850)
   `, "--", "{{session}}", "{{prompt}}"]
   const { result, report } = await run(t, "unused", verify, false, {
     argv, resumeArgv, retryOnVerificationFailure: true, verifierFeedback: true, resumeOnVerificationFailure: true,
+    idleTimeoutMs: 3_000, modelProgress: true, modelGenerationIdleMs: 550,
   })
   assert.equal(result.status, 0, result.stderr)
   assert.equal(report.attempts[0].check.reportedFailures, 1)
   assert.equal(report.attempts[1].continuedSession, true)
   assert.equal(report.attempts[1].feedbackIncluded, true)
+  assert.equal(report.attempts[1].execution.status, "exited")
   assert.equal(report.outcome, "recovered")
+})
+
+test("fallback stays in the interrupted session only for a new verification failure", async (t) => {
+  const argv = [process.execPath, "-e", `
+    console.log(JSON.stringify({ type: "step_start", sessionID: "ses_interrupted" }))
+    setInterval(() => {}, 1000)
+  `, "--", "{{prompt}}"]
+  const resumeArgv = [process.execPath, "-e", `
+    const fs = require("node:fs")
+    const [session, prompt] = process.argv.slice(1)
+    if (session !== "ses_interrupted") process.exit(9)
+    if (prompt.includes("observed 1; expected 2")) fs.writeFileSync("answer.json", "2")
+    else fs.writeFileSync("answer.json", "1")
+  `, "--", "{{session}}", "{{prompt}}"]
+  const fallbackArgv = [process.execPath, "-e", `
+    require("node:fs").writeFileSync("answer.json", "2")
+  `, "--", "{{prompt}}"]
+
+  for (const newFailure of [true, false]) {
+    await t.test(newFailure ? "changed failure continues the session" : "repeated feedback uses the configured fallback", async (t) => {
+      const verify = [process.execPath, "-e", `
+        const fs = require("node:fs")
+        const answer = fs.existsSync("answer.json") ? Number(fs.readFileSync("answer.json")) : 0
+        if (answer !== 2) {
+          const failure = { check: "counterexample", observed: ${newFailure} ? answer : 0, expected: 2 }
+          console.log(JSON.stringify({ failures: [failure] }))
+          process.exitCode = 1
+        }
+      `]
+      const { result, report } = await run(t, "unused", verify, false, {
+        argv, resumeArgv, fallbackArgv, idleTimeoutMs: 650, retryOnVerificationFailure: true,
+        verifierFeedback: true, resumeOnVerificationFailure: true, resumeFallbackOnNewFeedback: true,
+      })
+      assert.equal(result.status, 0, result.stderr)
+      assert.equal(report.attempts[1].continuedSession, true)
+      assert.equal(report.attempts[1].check.newFeedback, newFailure)
+      assert.equal(Boolean(report.attempts[2].continuedSession), newFailure)
+      assert.equal(report.attempts[2].feedbackIncluded, true)
+      assert.equal(report.outcome, "recovered")
+    })
+  }
 })
 
 test("a slow start uses its own budget and streamed work refreshes the idle deadline", async (t) => {

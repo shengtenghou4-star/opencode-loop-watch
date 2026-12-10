@@ -447,6 +447,8 @@ def run_trial(args, origin, job):
                     settings["modelGenerationIdleMs"] = args.generation_idle_ms
                 if args.resume_on_verification_failure:
                     settings.update(resumeOnVerificationFailure=True, verifierFeedback=True)
+                if args.resume_fallback_on_new_feedback:
+                    settings["resumeFallbackOnNewFeedback"] = True
                 plan.write_text(json.dumps(settings), encoding="utf-8")
                 command = [*cli, "recover", str(plan), "--format", "json"]
             else:
@@ -564,6 +566,7 @@ def main(args):
         "sourceHints": args.source_hints, "structuredLocalActions": args.local_tool_json, "lineEdits": args.line_edits,
         "modelProgress": args.model_progress,
         "modelGenerationIdleMs": args.generation_idle_ms, "resumeOnVerificationFailure": args.resume_on_verification_failure,
+        "resumeFallbackOnNewFeedback": args.resume_fallback_on_new_feedback,
         "summary": {system: {"verified": sum(row["verified"] for row in trials if row["system"] == system),
                              "attempted": len(cases)} for system in SYSTEMS},
         "trials": trials,
@@ -610,6 +613,7 @@ if __name__ == "__main__":
     parser.add_argument("--model-progress", action="store_true", help="Publish genuine local prefill and generation progress")
     parser.add_argument("--generation-idle-ms", type=int, help="Loop Watch deadline between output chunks of a started response")
     parser.add_argument("--resume-on-verification-failure", action="store_true", help="Continue the OpenCode session with verifier feedback")
+    parser.add_argument("--resume-fallback-on-new-feedback", action="store_true", help="Use the fallback slot for one same-session correction")
     parser.add_argument("--stall-after-tool", action="store_true",
                         help="Hold the first model stream requested after a tool result open for up to 75 seconds")
     parser.add_argument("--stall-hang-cases", action="store_true",
@@ -621,6 +625,8 @@ if __name__ == "__main__":
         parser.error("--generation-idle-ms requires --model-progress and must be positive and shorter than --idle-ms")
     if args.resume_on_verification_failure and not args.resume_session:
         parser.error("--resume-on-verification-failure requires --resume-session")
+    if args.resume_fallback_on_new_feedback and not args.resume_on_verification_failure:
+        parser.error("--resume-fallback-on-new-feedback requires --resume-on-verification-failure")
     if args.ark_model and (args.stall_after_tool or args.stall_hang_cases or not os.environ.get("ARK_API_KEY")):
         parser.error("--ark-model uses ARK_API_KEY and OpenCode's native transport")
     if not args.preflight_only and args.deepseek and not os.environ.get("DEEPSEEK_API_KEY"):
