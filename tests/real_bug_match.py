@@ -1,0 +1,420 @@
+"""Run paired OpenCode repairs against historical project snapshots and independent checks."""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, suppress
+from functools import partial
+from hashlib import file_digest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import subprocess
+import sys
+import tarfile
+from tempfile import TemporaryDirectory
+from threading import Event, Lock, Thread
+import time
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from fixture import MODEL, configuration, opencode_env
+from recovery_match import FAST_OPTIONS, instrument_plugin, worker
+
+
+CHECKS = Path(__file__).with_name("real_bug_checks.py").resolve()
+CASES = {
+    "tqdm-1": ("real-tqdm", "c0dcf39b046d1b4ff6de14ac99ad9a1b10487512",
+               "In tqdm/contrib/__init__.py, tenumerate(seq, start=7) yields indices starting at 0. Match Python enumerate for non-NumPy iterables, including negative start values. Preserve the NumPy branch."),
+    "tqdm-3": ("real-tqdm", "73962a47026dd980ac0758820efc9c41cbf938e0",
+               "In class tqdm in tqdm/_tqdm.py, bool(tqdm(generator)) raises because a generator has no length. For truth testing use the total when available, and otherwise the truth value of the wrapped iterable. Keep the TypeError when there is neither an iterable nor a total. Preserve len behavior and Python 2 compatibility."),
+    "tqdm-4": ("real-tqdm", "964dee631d0ed30e2f799b42fc58ba5e73795a08",
+               "tqdm's format_meter in tqdm/_tqdm.py raises TypeError when a generator has unknown total and unit_scale is a number such as 10. Support numeric scaling with an unknown total, preserving scaling of the current count, known totals and rate."),
+    "tqdm-5": ("real-tqdm", "4f340697af69b71850aad496387c9c5aa1904136",
+               "A progress bar constructed with disable=True fails truth testing in tqdm/_tqdm.py. Preserve explicit and inferred totals when initialization takes the disabled path. Positive and zero totals, lists, and manual bars should behave consistently with enabled bars."),
+    "pysnooper-2": ("real-pysnooper", "814abc34a098c1b98cb327105ac396f985d2413e",
+                    "In pysnooper/tracer.py, the documented representation rules work as a sequence of (condition, formatter) pairs. Allow passing a single pair directly as custom_repr=(list, formatter), while continuing to support multiple rules and the empty default."),
+    "pysnooper-3": ("real-pysnooper", "15555ed760000b049aff8fecc79d29339c1224c3",
+                    "In pysnooper/pysnooper.py, passing a string path to snoop raises NameError when tracing starts. Trace to the supplied path in append mode without changing the decorated function's return value or the other output modes."),
+}
+SYSTEMS = ("loop-watch", "auto-resume")
+RESERVE_MS = 4000
+ARK_CODING_URL = "https://ark.cn-beijing.volces.com/api/coding/v3"
+SOURCE_HINTS = {
+    "tqdm-1": ("tqdm/contrib/__init__.py", "def tenumerate(", 0, 16),
+    "tqdm-3": ("tqdm/_tqdm.py", "    def __len__(", 3, 9),
+    "tqdm-4": ("tqdm/_tqdm.py", "# apply custom scale if necessary", 7, 14),
+    "tqdm-5": ("tqdm/_tqdm.py", "        # Preprocess the arguments", 32, 17),
+    "pysnooper-2": ("pysnooper/tracer.py", "        self.custom_repr = custom_repr", 20, 6),
+    "pysnooper-3": ("pysnooper/pysnooper.py", "def get_write_function(", 0, 21),
+}
+AGENT_SYSTEM = (
+    "You are a coding agent repairing a local repository. Use the available API functions to read and edit source. "
+    "Call tools through function calling, without writing tool calls as ordinary JSON in a message. "
+    "Start by reading the file mentioned by the user. After obtaining the necessary context, use the editor to "
+    "apply the fix in the workspace. Finish with a short status after making the change."
+)
+
+
+def snapshot(repository, commit, directory):
+    directory.mkdir()
+    data = subprocess.check_output(["git", "-C", repository, "archive", commit])
+    with tarfile.open(fileobj=BytesIO(data)) as archive:
+        archive.extractall(directory, filter="data")
+
+
+def check(case, directory, env=None):
+    return subprocess.run([sys.executable, CHECKS, case], cwd=directory, env=env, capture_output=True,
+                          encoding="utf-8", errors="replace", timeout=10)
+
+
+def preflight(args, cases):
+    for case, (name, fixed, _) in cases.items():
+        repo = args.repos / name
+        base = subprocess.check_output(["git", "-C", repo, "rev-parse", fixed + "^1"], text=True).strip()
+        with TemporaryDirectory(prefix="loop-watch-preflight-") as directory:
+            directory = Path(directory)
+            print(f"Preparing {case}", flush=True)
+            trials = {}
+            for kind, revision in (("buggy", base), ("fixed", fixed)):
+                workspace = directory / kind
+                snapshot(repo, revision, workspace)
+                observed = check(case, workspace)
+                trials[kind] = observed.returncode
+                (args.output / f"{case}-{kind}.log").write_text(observed.stdout + observed.stderr, encoding="utf-8")
+            if trials != {"buggy": 1, "fixed": 0}:
+                raise RuntimeError(f"Preflight failed for {case} {trials}. See the preflight logs.")
+            yield case, {"repo": name, "base": base, "fixed": fixed, "preflight": trials}
+
+
+def local_action(origin, data, workspace):
+    """Use a JSON grammar for the local model's action and forward that action to OpenCode."""
+    functions = {tool["function"]["name"]: tool["function"]["parameters"] for tool in data["tools"]
+                 if tool.get("function", {}).get("name") in {"read", "grep", "glob", "edit", "write"}}
+    functions["finish"] = {"type": "object", "properties": {"status": {"type": "string"}}, "required": ["status"]}
+    variants = [{"type": "object", "properties": {"name": {"const": name}, "arguments": params},
+                 "required": ["name", "arguments"], "additionalProperties": False} for name, params in functions.items()]
+    system = (
+        "Repair a bug in a Python repository. Return exactly one action as JSON with name and arguments. "
+        "Use paths relative to the workspace, exactly as given in the task. "
+        "Use grep to locate long definitions and read with a small line limit (80). "
+        "Use edit with exact old and new text from the file. Use finish after you have edited source. "
+        f"Available actions and schemas: {json.dumps(functions)}"
+    )
+    messages = [{"role": "system", "content": system}]
+    for entry in data["messages"]:
+        role = entry["role"]
+        if role == "assistant" and entry.get("tool_calls"):
+            messages.append({"role": "assistant", "content": json.dumps(entry["tool_calls"])})
+        elif role in {"user", "tool"}:
+            content = entry.get("content") or ""
+            if not isinstance(content, str):
+                content = json.dumps(content)
+            prefix = "Tool returned:\n" if role == "tool" else ""
+            messages.append({"role": "user", "content": prefix + content[:8000]})
+    prompt = {
+        "model": MODEL, "messages": messages, "temperature": 0, "seed": 42, "max_tokens": 450,
+        "response_format": {"type": "json_schema", "json_schema": {"name": "action", "schema": {"anyOf": variants}}},
+    }
+    request = Request(origin + "/v1/chat/completions", json.dumps(prompt).encode(), {"Content-Type": "application/json"})
+    with urlopen(request, timeout=120) as response:
+        result = json.load(response)
+    action = json.loads(result["choices"][0]["message"]["content"])
+    for field in ("path", "filePath"):
+        path = action["arguments"].get(field)
+        if isinstance(path, str):
+            path = re.sub(r"^/([A-Za-z])/", r"\1:/", path)
+            action["arguments"][field] = (workspace / path).as_posix()
+    return action, result.get("usage", {})
+
+
+def source_hint(case, workspace):
+    path, anchor, before, after = SOURCE_HINTS[case]
+    lines = (workspace / path).read_text(encoding="utf-8").splitlines()
+    index = next(index for index, line in enumerate(lines) if anchor in line)
+    source = "\n".join(lines[max(0, index - before):index + after])
+    return f"\n\nRelevant existing code from {path}:\n```python\n{source}\n```"
+
+
+def proxy_for(origin, requests, deepseek, stall_after_tool, trial_done, workspace, local_json):
+    first_stall = Lock()
+
+    class Proxy(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_POST(self):
+            if self.path != "/v1/chat/completions":
+                self.send_error(404)
+                return
+            data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            work = any(tool.get("function", {}).get("name") == "read" for tool in data.get("tools", []))
+            request = {"work": work, "toolCalls": [], "text": ""}
+            stall = False
+            if stall_after_tool and work and any(message.get("role") == "tool" for message in data["messages"]):
+                stall = first_stall.acquire(blocking=False)
+            requests.append(request)
+            if local_json and work:
+                try:
+                    action, usage = local_action(origin, data, workspace)
+                    name, arguments = action["name"], action["arguments"]
+                except (ValueError, KeyError, TypeError) as error:
+                    request["text"] = f"Invalid local model action ({type(error).__name__})"
+                    name, arguments, usage = "finish", {"status": request["text"]}, {}
+                except OSError as error:
+                    request["error"] = type(error).__name__
+                    self.send_error(502)
+                    return
+                request["usage"] = usage
+                base = {"id": f"local-{len(requests)}", "object": "chat.completion.chunk", "created": int(time.time()), "model": MODEL}
+                if name == "finish":
+                    delta, reason = {"content": arguments["status"]}, "stop"
+                else:
+                    request["toolCalls"].append(name)
+                    delta = {"tool_calls": [{"index": 0, "id": f"local-call-{len(requests)}", "type": "function",
+                                             "function": {"name": name, "arguments": json.dumps(arguments)}}]}
+                    reason = "tool_calls"
+                chunks = [
+                    {**base, "choices": [{"index": 0, "delta": {"role": "assistant", **delta}, "finish_reason": None}]},
+                    {**base, "choices": [{"index": 0, "delta": {}, "finish_reason": reason}]},
+                    {**base, "choices": [], "usage": usage},
+                ]
+                with suppress(BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.end_headers()
+                    self.wfile.write(("".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks) +
+                                      "data: [DONE]\n\n").encode())
+                return
+            headers = {"Content-Type": "application/json"}
+            data.update(temperature=0, max_tokens=min(data.get("max_tokens") or 768, 768))
+            if deepseek:
+                headers["Authorization"] = "Bearer " + os.environ["DEEPSEEK_API_KEY"]
+                data.update(model="deepseek-flash", thinking={"type": "disabled"}, stream_options={"include_usage": True})
+            elif work and not any(message.get("role") == "tool" for message in data["messages"]):
+                data["tool_choice"] = "required"
+            forward = Request(origin + self.path, json.dumps(data).encode(), headers)
+            try:
+                upstream = urlopen(forward, timeout=120)
+            except HTTPError as error:
+                request["error"] = error.code
+                request["detail"] = error.read(8192).decode("utf-8", errors="replace")
+                self.send_error(error.code)
+                return
+            except OSError as error:
+                request["error"] = type(error).__name__
+                self.send_error(502)
+                return
+            with upstream, suppress(BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                self.send_response(upstream.status)
+                self.send_header("Content-Type", upstream.headers["Content-Type"])
+                self.end_headers()
+                for line in upstream:
+                    if stall and line.startswith(b"data: {"):
+                        self.wfile.write(line + b"\n")
+                        self.wfile.flush()
+                        request["stallInjected"] = True
+                        trial_done.wait(75)
+                        break
+                    if line.startswith(b"data: {"):
+                        chunk = json.loads(line[6:])
+                        if chunk.get("usage"):
+                            request["usage"] = chunk["usage"]
+                        for choice in chunk.get("choices", []):
+                            delta = choice.get("delta", {})
+                            for call in delta.get("tool_calls", []):
+                                name = call.get("function", {}).get("name")
+                                if name:
+                                    request["toolCalls"].append(name)
+                            if delta.get("content"):
+                                request["text"] = (request["text"] + delta["content"])[:400]
+                    self.wfile.write(line)
+                    self.wfile.flush()
+
+    return Proxy
+
+
+def run_trial(args, origin, job):
+    case, revision, system = job
+    output = args.output / f"{case}-{system}"
+    output.mkdir()
+    print(f"Starting {case} {system}", flush=True)
+    requests = []
+    trial_done = Event()
+    with TemporaryDirectory(prefix="loop-watch-real-bug-") as directory:
+        scratch = Path(directory)
+        workspace = scratch / "project"
+        snapshot(args.repos / revision["repo"], revision["base"], workspace)
+        subprocess.run(["git", "init", "-q", workspace], check=True)
+        with ThreadingHTTPServer(("127.0.0.1", 0),
+                                 proxy_for(origin, requests, args.deepseek, args.stall_after_tool,
+                                           trial_done, workspace, args.local_tool_json)) as proxy:
+            config = configuration(proxy, args.context // args.jobs, "builtin")
+            provider = config["providers"]["fixture"]
+            provider["models"][MODEL]["limit"]["output"] = 768
+            model = MODEL
+            if args.ark_model:
+                model = args.ark_model
+                provider["models"][model] = provider["models"].pop(MODEL)
+                provider["settings"] = {"baseURL": ARK_CODING_URL, "apiKey": os.environ["ARK_API_KEY"]}
+            config["agents"] = {"build": {"system": AGENT_SYSTEM}}
+            config["permissions"].extend({"action": name, "resource": "*", "effect": "allow"} for name in ("glob", "grep"))
+            env = opencode_env(scratch, config)
+            env.update(PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1")
+            if system == "auto-resume":
+                config["plugins"].append({"package": instrument_plugin(args.plugin, scratch),
+                                          "options": {**FAST_OPTIONS, "debug": True}})
+                env["OPENCODE_CONFIG_CONTENT"] = json.dumps(config)
+            prompt = CASES[case][2] + (" Make the smallest production source change. Use grep or short reads to inspect "
+                                      "the relevant code. The patch will be checked with separate regression tests.")
+            if args.source_hints:
+                prompt += source_hint(case, workspace)
+            agent = [sys.executable, str(Path(__file__).resolve()), "--worker", str(args.opencode), "real-bug", "0", model]
+            cli = ["node", str(args.package / "run-watch.js")]
+            if system == "loop-watch":
+                plan = scratch / "plan.json"
+                plan.write_text(json.dumps({
+                    "version": 1, "agent": "opencode", "prompt": prompt, "argv": [*agent, "{{prompt}}"],
+                    "verify": [sys.executable, str(CHECKS), case], "timeoutMs": args.budget_ms,
+                    "verifyTimeoutMs": RESERVE_MS, "verifyReserveMs": RESERVE_MS, "idleStartupTimeoutMs": 45000,
+                    "idleTimeoutMs": 35000, "retryOnVerificationFailure": True, "liveVerifyIntervalMs": 350,
+                }), encoding="utf-8")
+                command = [*cli, "recover", str(plan), "--format", "json"]
+            else:
+                command = [*cli, "guard", "--agent", "opencode", "--timeout-ms", str(args.budget_ms - RESERVE_MS),
+                           "--format", "json", "--", *agent, prompt]
+            Thread(target=proxy.serve_forever, daemon=True).start()
+            started = time.monotonic()
+            try:
+                result = subprocess.run(command, cwd=workspace, env=env, capture_output=True, encoding="utf-8",
+                                        errors="replace", timeout=args.budget_ms / 1000 + 12)
+                verified = check(case, workspace, env)
+                elapsed = round((time.monotonic() - started) * 1000)
+            finally:
+                trial_done.set()
+                proxy.shutdown()
+        (output / "stderr.txt").write_text(result.stderr, encoding="utf-8")
+        (output / "run.json").write_text(result.stdout, encoding="utf-8")
+        (output / "verifier.txt").write_text(verified.stdout + verified.stderr, encoding="utf-8")
+        (output / "provider.json").write_text(json.dumps(requests, indent=2), encoding="utf-8")
+        if system == "auto-resume" and "MATCH competitor setup 2.4.6 function" not in result.stderr:
+            raise RuntimeError(f"Auto Resume did not load in {output}")
+        if not args.ark_model and (not any(request["work"] for request in requests) or any("error" in request for request in requests)):
+            raise RuntimeError(f"Model transport failed in {output}")
+        if args.stall_after_tool and not any(request.get("stallInjected") for request in requests):
+            raise RuntimeError(f"Controlled stall was not exercised in {output}")
+        report = json.loads(result.stdout)
+        attempts = report.get("attempts", [report])
+        diagnostics = [attempt["diagnostics"] for attempt in attempts if attempt.get("diagnostics")]
+        if args.ark_model and (not diagnostics or (
+            verified.returncode != 0 and all(item["status"] == "failed" for item in diagnostics)
+        )):
+            raise RuntimeError(f"OpenCode did not produce a usable model run in {output}")
+        row = {
+            "case": case, "system": system, "verified": verified.returncode == 0, "durationMs": elapsed,
+            "modelRequests": len(requests), "modelToolCalls": sum(len(request["toolCalls"]) for request in requests),
+            "traceFileChanges": sum(item["activity"]["fileChanges"] for item in diagnostics),
+            "billedTokens": {field: sum(request.get("usage", {}).get(field, 0) for request in requests)
+                             for field in ("prompt_tokens", "completion_tokens")},
+            "outcome": report.get("outcome"), "attempts": len(report.get("attempts", [])) or 1,
+            "initialStatus": (report["attempts"][0] if "attempts" in report else report)["execution"]["status"],
+            "retryCauses": [attempt["cause"]["kind"] for attempt in report.get("attempts", [])[1:]],
+        }
+        (output / "result.json").write_text(json.dumps(row, indent=2), encoding="utf-8")
+        print(json.dumps(row), flush=True)
+        return row
+
+
+@contextmanager
+def model_origin(args):
+    if args.ark_model:
+        yield ""
+        return
+    if args.deepseek:
+        yield "https://api.deepseek.com"
+        return
+    with socket.socket() as address:
+        address.bind(("127.0.0.1", 0))
+        port = address.getsockname()[1]
+    origin = f"http://127.0.0.1:{port}"
+    command = [args.llama, "-m", args.gguf, "--host", "127.0.0.1", "--port", str(port), "--alias", MODEL,
+               "--ctx-size", str(args.context), "--parallel", str(args.jobs), "--device", args.device, "-ngl", "999",
+               "-ctk", "q8_0", "-ctv", "q8_0", "-fa", "on", "--jinja", "--reasoning", "off", "--no-webui"]
+    with (args.output / "llama.log").open("wb") as log:
+        model = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+        try:
+            deadline = time.monotonic() + 60
+            while model.poll() is None and time.monotonic() < deadline:
+                try:
+                    with urlopen(origin + "/health", timeout=1) as response:
+                        if response.status == 200:
+                            break
+                except OSError:
+                    time.sleep(0.3)
+            else:
+                raise RuntimeError("Model startup failed. See llama.log.")
+            yield origin
+        finally:
+            if model.poll() is None:
+                model.terminate()
+                model.wait(timeout=10)
+
+def main(args):
+    args.output.mkdir(parents=True)
+    cases = dict(preflight(args, {case: CASES[case] for case in args.cases}))
+    (args.output / "cases.json").write_text(json.dumps(cases, indent=2), encoding="utf-8")
+    if args.preflight_only:
+        return
+    jobs = [(case, revision, system) for index, (case, revision) in enumerate(cases.items())
+            for system in (SYSTEMS if index % 2 == 0 else SYSTEMS[::-1])]
+    with model_origin(args) as origin, ThreadPoolExecutor(max_workers=args.jobs) as executor:
+        trials = list(executor.map(partial(run_trial, args, origin), jobs))
+    model_digest = None
+    if args.hash_model:
+        with args.gguf.open("rb") as source:
+            model_digest = file_digest(source, "sha256").hexdigest()
+    report = {
+        "opencode": subprocess.check_output([args.opencode, "--version"], text=True).strip(),
+        "loopWatch": json.loads((args.package / "package.json").read_text(encoding="utf-8"))["version"],
+        "autoResume": json.loads((args.plugin / "package.json").read_text(encoding="utf-8"))["version"],
+        "model": args.ark_model or ("deepseek-flash" if args.deepseek else args.gguf.stem), "modelSha256": model_digest,
+        "budgetMs": args.budget_ms, "verifyReserveMs": RESERVE_MS, "concurrency": args.jobs, "cases": cases,
+        "stallAfterTool": args.stall_after_tool, "sourceHints": args.source_hints, "structuredLocalActions": args.local_tool_json,
+        "summary": {system: {"verified": sum(row["verified"] for row in trials if row["system"] == system),
+                             "attempted": len(cases)} for system in SYSTEMS},
+        "trials": trials,
+    }
+    (args.output / "summary.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(report["summary"]), flush=True)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--worker"]:
+        sys.exit(worker(*sys.argv[2:]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    for option in ("repos", "opencode", "package", "plugin", "llama", "gguf", "output"):
+        parser.add_argument("--" + option, required=option not in ("llama", "gguf"), type=lambda value: Path(value).resolve())
+    parser.add_argument("--cases", nargs="+", choices=tuple(CASES), default=list(CASES))
+    parser.add_argument("--budget-ms", type=int, default=105_000)
+    parser.add_argument("--context", type=int, default=16_384)
+    parser.add_argument("--jobs", type=int, default=2)
+    parser.add_argument("--device", default="Vulkan1")
+    parser.add_argument("--hash-model", action="store_true")
+    parser.add_argument("--preflight-only", action="store_true")
+    parser.add_argument("--deepseek", action="store_true")
+    parser.add_argument("--local-tool-json", action="store_true", help="Use structured action output with the local model")
+    parser.add_argument("--source-hints", action="store_true", help="Include a short excerpt of the buggy file in each prompt")
+    parser.add_argument("--ark-model", help="Use OpenCode's native provider with a configured Ark Coding Plan model")
+    parser.add_argument("--stall-after-tool", action="store_true",
+                        help="Hold the first model stream requested after a tool result open for up to 75 seconds")
+    args = parser.parse_args()
+    if args.ark_model and (args.deepseek or args.stall_after_tool or not os.environ.get("ARK_API_KEY")):
+        parser.error("--ark-model uses ARK_API_KEY and OpenCode's native transport")
+    if not args.preflight_only and args.deepseek and not os.environ.get("DEEPSEEK_API_KEY"):
+        parser.error("--deepseek uses DEEPSEEK_API_KEY from the environment")
+    if not args.preflight_only and not (args.deepseek or args.ark_model) and (not args.llama or not args.gguf):
+        parser.error("Provide --llama and --gguf for local inference")
+    main(args)

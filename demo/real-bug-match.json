@@ -1,0 +1,417 @@
+{
+  "release": {
+    "tag": "v0.13.0-beta.1",
+    "commit": "865a7a3",
+    "archiveSha256": "8dbfd36ff3998c22a69388d42fd63712df7291405c073c3e3f5976834c3c2b8f",
+    "ci": "https://github.com/shengtenghou4-star/opencode-loop-watch/actions/runs/48478067989"
+  },
+  "local": {
+    "opencode": "opencode v2.4.6",
+    "loopWatch": "0.13.0-beta.1",
+    "autoResume": "1.2.14",
+    "model": "Qwen3-4B-Instruct-2507-Q4_K_M",
+    "modelSha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+    "budgetMs": 105000,
+    "verifyReserveMs": 4000,
+    "concurrency": 2,
+    "cases": {
+      "tqdm-1": {
+        "repo": "real-tqdm",
+        "base": "8cc777fe8401a05d07f2c97e65d15e4460feab88",
+        "fixed": "c0dcf39b046d1b4ff6de14ac99ad9a1b10487512",
+        "preflight": {
+          "buggy": 1,
+          "fixed": 0
+        }
+      },
+      "tqdm-3": {
+        "repo": "real-tqdm",
+        "base": "c2599e3cd6087429f48bae34347ec5d2473c8392",
+        "fixed": "73962a47026dd980ac0758820efc9c41cbf938e0",
+        "preflight": {
+          "buggy": 1,
+          "fixed": 0
+        }
+      },
+      "tqdm-4": {
+        "repo": "real-tqdm",
+        "base": "03b347646492131d889871939b40457d29147216",
+        "fixed": "964dee631d0ed30e2f799b42fc58ba5e73795a08",
+        "preflight": {
+          "buggy": 1,
+          "fixed": 0
+        }
+      },
+      "tqdm-5": {
+        "repo": "real-tqdm",
+        "base": "19b08ab34fdbfa0275bc5cb2430436c724c7e759",
+        "fixed": "4f340697af69b71850aad496387c9c5aa1904136",
+        "preflight": {
+          "buggy": 1,
+          "fixed": 0
+        }
+      },
+      "pysnooper-2": {
+        "repo": "real-pysnooper",
+        "base": "81868cd0ba676035172a2ad493253c8c6ac9b4d4",
+        "fixed": "814abc34a098c1b98cb327105ac396f985d2413e",
+        "preflight": {
+          "buggy": 1,
+          "fixed": 0
+        }
+      },
+      "pysnooper-3": {
+        "repo": "real-pysnooper",
+        "base": "6e3d797be3fa0a746fb5b1b7c7fea78eb926c208",
+        "fixed": "15555ed760000b049aff8fecc79d29339c1224c3",
+        "preflight": {
+          "buggy": 1,
+          "fixed": 0
+        }
+      }
+    },
+    "stallAfterTool": false,
+    "summary": {
+      "loop-watch": {
+        "verified": 0,
+        "attempted": 6
+      },
+      "auto-resume": {
+        "verified": 0,
+        "attempted": 6
+      }
+    },
+    "trials": [
+      {
+        "case": "tqdm-1",
+        "system": "loop-watch",
+        "verified": false,
+        "durationMs": 94907,
+        "modelRequests": 4,
+        "modelToolCalls": 2,
+        "traceFileChanges": 0,
+        "outcome": "inconclusive",
+        "attempts": 1,
+        "initialStatus": "exited",
+        "retryCauses": [],
+        "tokens": {
+          "prompt_tokens": 3068,
+          "completion_tokens": 804
+        }
+      },
+      {
+        "case": "tqdm-1",
+        "system": "auto-resume",
+        "verified": false,
+        "durationMs": 105551,
+        "modelRequests": 12,
+        "modelToolCalls": 10,
+        "traceFileChanges": 0,
+        "outcome": null,
+        "attempts": 1,
+        "initialStatus": "timed-out",
+        "retryCauses": [],
+        "tokens": {
+          "prompt_tokens": 22152,
+          "completion_tokens": 1395
+        }
+      },
+      {
+        "case": "tqdm-3",
+        "system": "auto-resume",
+        "verified": false,
+        "durationMs": 102223,
+        "modelRequests": 8,
+        "modelToolCalls": 6,
+        "traceFileChanges": 0,
+        "outcome": null,
+        "attempts": 1,
+        "initialStatus": "timed-out",
+        "retryCauses": [],
+        "tokens": {
+          "prompt_tokens": 12724,
+          "completion_tokens": 1301
+        }
+      },
+      {
+        "case": "tqdm-3",
+        "system": "loop-watch",
+        "verified": false,
+        "durationMs": 102721,
+        "modelRequests": 9,
+        "modelToolCalls": 7,
+        "traceFileChanges": 0,
+        "outcome": "failed",
+        "attempts": 1,
+        "initialStatus": "timed-out",
+        "retryCauses": [],
+        "tokens": {
+          "prompt_tokens": 12662,
+          "completion_tokens": 1228
+        }
+      },
+      {
+        "case": "tqdm-4",
+        "system": "loop-watch",
+        "verified": false,
+        "durationMs": 102697,
+        "modelRequests": 10,
+        "modelToolCalls": 6,
+        "traceFileChanges": 0,
+        "outcome": "failed",
+        "attempts": 2,
+        "initialStatus": "exited",
+        "retryCauses": [
+          "verification-failed"
+        ],
+        "tokens": {
+          "prompt_tokens": 9856,
+          "completion_tokens": 887
+        }
+      },
+      {
+        "case": "tqdm-4",
+        "system": "auto-resume",
+        "verified": false,
+        "durationMs": 102132,
+        "modelRequests": 7,
+        "modelToolCalls": 4,
+        "traceFileChanges": 0,
+        "outcome": null,
+        "attempts": 1,
+        "initialStatus": "timed-out",
+        "retryCauses": [],
+        "tokens": {
+          "prompt_tokens": 7057,
+          "completion_tokens": 898
+        }
+      },
+      {
+        "case": "tqdm-5",
+        "system": "auto-resume",
+        "verified": false,
+        "durationMs": 69436,
+        "modelRequests": 6,
+        "modelToolCalls": 4,
+        "traceFileChanges": 0,
+        "outcome": null,
+        "attempts": 1,
+        "initialStatus": "exited",
+        "retryCauses": [],
+        "tokens": {
+          "prompt_tokens": 11186,
+          "completion_tokens": 914
+        }
+      },
+      {
+        "case": "tqdm-5",
+        "system": "loop-watch",
+        "verified": false,
+        "durationMs": 102923,
+        "modelRequests": 7,
+        "modelToolCalls": 5,
+        "traceFileChanges": 0,
+        "outcome": "failed",
+        "attempts": 1,
+        "initialStatus": "timed-out",
+        "retryCauses": [],
+        "tokens": {
+          "prompt_tokens": 10279,
+          "completion_tokens": 1232
+        }
+      },
+      {
+        "case": "pysnooper-2",
+        "system": "loop-watch",
+        "verified": false,
+        "durationMs": 102336,
+        "modelRequests": 14,
+        "modelToolCalls": 12,
+        "traceFileChanges": 0,
+        "outcome": "failed",
+        "attempts": 1,
+        "initialStatus": "timed-out",
+        "retryCauses": [],
+        "tokens": {
+          "prompt_tokens": 27022,
+          "completion_tokens": 1301
+        }
+      },
+      {
+        "case": "pysnooper-2",
+        "system": "auto-resume",
+        "verified": false,
+        "durationMs": 101858,
+        "modelRequests": 9,
+        "modelToolCalls": 7,
+        "traceFileChanges": 0,
+        "outcome": null,
+        "attempts": 1,
+        "initialStatus": "timed-out",
+        "retryCauses": [],
+        "tokens": {
+          "prompt_tokens": 15787,
+          "completion_tokens": 1277
+        }
+      },
+      {
+        "case": "pysnooper-3",
+        "system": "auto-resume",
+        "verified": false,
+        "durationMs": 101958,
+        "modelRequests": 8,
+        "modelToolCalls": 5,
+        "traceFileChanges": 0,
+        "outcome": null,
+        "attempts": 1,
+        "initialStatus": "timed-out",
+        "retryCauses": [],
+        "tokens": {
+          "prompt_tokens": 9580,
+          "completion_tokens": 859
+        }
+      },
+      {
+        "case": "pysnooper-3",
+        "system": "loop-watch",
+        "verified": false,
+        "durationMs": 102159,
+        "modelRequests": 10,
+        "modelToolCalls": 8,
+        "traceFileChanges": 0,
+        "outcome": "failed",
+        "attempts": 1,
+        "initialStatus": "timed-out",
+        "retryCauses": [],
+        "tokens": {
+          "prompt_tokens": 16870,
+          "completion_tokens": 1655
+        }
+      }
+    ],
+    "sourceHints": true,
+    "structuredLocalActions": true
+  },
+  "deepseekPartial": {
+    "model": "deepseek-flash",
+    "completedCases": [
+      "tqdm-1",
+      "tqdm-3",
+      "tqdm-4"
+    ],
+    "excludedCases": [
+      "tqdm-5",
+      "pysnooper-2",
+      "pysnooper-3"
+    ],
+    "stopReason": "provider balance exhausted",
+    "summary": {
+      "loop-watch": {
+        "verified": 3,
+        "attempted": 3
+      },
+      "auto-resume": {
+        "verified": 3,
+        "attempted": 3
+      }
+    },
+    "trials": [
+      {
+        "case": "tqdm-1",
+        "system": "loop-watch",
+        "verified": true,
+        "durationMs": 25036,
+        "modelRequests": 5,
+        "modelToolCalls": 3,
+        "billedTokens": {
+          "prompt_tokens": 9540,
+          "completion_tokens": 390
+        },
+        "outcome": "completed",
+        "attempts": 1,
+        "initialStatus": "exited",
+        "retryCauses": []
+      },
+      {
+        "case": "tqdm-1",
+        "system": "auto-resume",
+        "verified": true,
+        "durationMs": 21487,
+        "modelRequests": 5,
+        "modelToolCalls": 3,
+        "billedTokens": {
+          "prompt_tokens": 9483,
+          "completion_tokens": 381
+        },
+        "outcome": null,
+        "attempts": 1,
+        "initialStatus": "exited",
+        "retryCauses": []
+      },
+      {
+        "case": "tqdm-3",
+        "system": "loop-watch",
+        "verified": true,
+        "durationMs": 17424,
+        "modelRequests": 5,
+        "modelToolCalls": 3,
+        "billedTokens": {
+          "prompt_tokens": 6673,
+          "completion_tokens": 378
+        },
+        "outcome": "completed",
+        "attempts": 1,
+        "initialStatus": "stopped",
+        "retryCauses": []
+      },
+      {
+        "case": "tqdm-3",
+        "system": "auto-resume",
+        "verified": true,
+        "durationMs": 18584,
+        "modelRequests": 5,
+        "modelToolCalls": 3,
+        "billedTokens": {
+          "prompt_tokens": 9245,
+          "completion_tokens": 468
+        },
+        "outcome": null,
+        "attempts": 1,
+        "initialStatus": "exited",
+        "retryCauses": []
+      },
+      {
+        "case": "tqdm-4",
+        "system": "loop-watch",
+        "verified": true,
+        "durationMs": 16300,
+        "modelRequests": 5,
+        "modelToolCalls": 3,
+        "billedTokens": {
+          "prompt_tokens": 11313,
+          "completion_tokens": 353
+        },
+        "outcome": "completed",
+        "attempts": 1,
+        "initialStatus": "stopped",
+        "retryCauses": []
+      },
+      {
+        "case": "tqdm-4",
+        "system": "auto-resume",
+        "verified": true,
+        "durationMs": 15680,
+        "modelRequests": 5,
+        "modelToolCalls": 4,
+        "billedTokens": {
+          "prompt_tokens": 11591,
+          "completion_tokens": 416
+        },
+        "outcome": null,
+        "attempts": 1,
+        "initialStatus": "exited",
+        "retryCauses": []
+      }
+    ]
+  }
+}
