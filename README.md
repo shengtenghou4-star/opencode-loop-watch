@@ -110,10 +110,10 @@ The [comparison example](demo/comparison.html) uses the same OpenCode task at 64
 
 ## Run diagnostics
 
-The [v0.3.0 Beta release](https://github.com/shengtenghou4-star/opencode-loop-watch/releases/tag/v0.3.0-beta.1) supports Codex and OpenCode diagnostics. Use the current source checkout for Claude Code, the live guard, run comparisons, and paired benchmarks. See an [example run report](demo/run-report.html) from an OpenCode headless session with a scripted provider.
+The [v0.8.0 Beta release](https://github.com/shengtenghou4-star/opencode-loop-watch/releases/tag/v0.8.0-beta.1) includes diagnostics and live supervision for Codex, OpenCode, and Claude Code, plus paired benchmarks and the replay suite. See an [example run report](demo/run-report.html) from an OpenCode headless session with a scripted provider.
 
 ```sh
-npm exec --offline --yes --package="/path/to/opencode-loop-watch-0.3.0-beta.1.tgz" -- loop-watch --agent opencode run.jsonl
+npm exec --offline --yes --package="/path/to/opencode-loop-watch-0.8.0-beta.1.tgz" -- loop-watch --agent opencode run.jsonl
 ```
 
 From a source checkout, stream official JSONL events to Loop Watch. Warnings appear while the agent runs. The report gives each finding's source line for replay.
@@ -153,10 +153,10 @@ Tested with the OpenCode **2.4.6 terminal UI** on Windows. Run one of these comm
 
 ### Downloaded package
 
-Use the same v0.3.0 Beta package to install the OpenCode terminal plugin.
+Use the same v0.8.0 Beta package to install the OpenCode terminal plugin.
 
 ```sh
-npm exec --offline --yes --package="/path/to/opencode-loop-watch-0.3.0-beta.1.tgz" -- opencode-loop-watch
+npm exec --offline --yes --package="/path/to/opencode-loop-watch-0.8.0-beta.1.tgz" -- opencode-loop-watch
 ```
 
 ### Source checkout
