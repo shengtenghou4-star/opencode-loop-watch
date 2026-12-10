@@ -273,6 +273,7 @@ def proxy_for(origin, requests, deepseek, minimax, stall_after_tool, trial_done,
     focus_lock = Lock()
     focus_modes = {}
     draft_cutoffs = {}
+    completed_revision_windows = set()
 
     class Proxy(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -311,7 +312,7 @@ def proxy_for(origin, requests, deepseek, minimax, stall_after_tool, trial_done,
                     with focus_lock:
                         mode = focus_modes.get(progress_file, "edit-or-missing")
                         focus_modes[progress_file] = None
-                        if contract and contract.get("revisionReserveMs"):
+                        if contract and contract.get("revisionReserveMs") and progress_file not in completed_revision_windows:
                             cutoff = draft_cutoffs.setdefault(progress_file, draft_deadline(contract))
                     if mode:
                         allow_missing = mode == "edit-or-missing"
@@ -341,14 +342,14 @@ def proxy_for(origin, requests, deepseek, minimax, stall_after_tool, trial_done,
 
                 try:
                     progress = report_progress if progress_file else None
-                    active_deadline = cutoff
+                    active_deadline = cutoff or (contract["deadlineMs"] if contract and contract.get("revisionReserveMs") else None)
                     usage = {}
                     try:
                         action, usage = local_action(origin, data, workspace, line_edits, stall, stall_after_tool and not after_tool,
                                                      request, progress, context=context if mode else None,
                                                      allow_missing=allow_missing, deadline_ms=active_deadline)
                     except ProposalDeadline:
-                        request["draftCutoffReached"] = True
+                        request["draftCutoffReached" if cutoff else "revisionDeadlineReached"] = True
                         action = None
                     if resumed:
                         def reask(correction, focused=context):
@@ -358,7 +359,7 @@ def proxy_for(origin, requests, deepseek, minimax, stall_after_tool, trial_done,
                                                                     request, progress, context=focused, correction=correction,
                                                                     deadline_ms=active_deadline)
                             except ProposalDeadline:
-                                phase = "revisionDeadlineReached" if request.get("revisionWindow") else "draftCutoffReached"
+                                phase = "draftCutoffReached" if cutoff and active_deadline == cutoff else "revisionDeadlineReached"
                                 request[phase] = True
                                 return None
                             usage = {field: usage.get(field, 0) + next_usage.get(field, 0)
@@ -375,6 +376,8 @@ def proxy_for(origin, requests, deepseek, minimax, stall_after_tool, trial_done,
                         def revise(correction, edit, feedback):
                             nonlocal active_deadline
                             active_deadline = contract["deadlineMs"]
+                            with focus_lock:
+                                completed_revision_windows.add(progress_file)
                             focused = revision_context(context, workspace, edit, feedback)
                             request["revisionWindow"] = {
                                 "remainingMs": max(0, round(active_deadline - time.time() * 1000)),
@@ -384,6 +387,9 @@ def proxy_for(origin, requests, deepseek, minimax, stall_after_tool, trial_done,
 
                         action = revise_resumed_action(action, workspace, context, reask, request,
                                                        preview=preview if contract else None, revise=revise if cutoff else None)
+                        if cutoff and action["name"] == "edit":
+                            with focus_lock:
+                                completed_revision_windows.add(progress_file)
                         if request.get("missingRead") and action["name"] == "read":
                             with focus_lock:
                                 focus_modes[progress_file] = "edit-only"
