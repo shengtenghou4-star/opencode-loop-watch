@@ -14,6 +14,17 @@ The local model selects tool names and arguments through a JSON schema. Both arm
 
 Loop Watch v0.14 Beta enables [session continuation](session-recovery.md), live verification and a verification-triggered retry. Auto Resume 1.2.14 uses the faster timeout settings in the comparison harness. The external guard applies a hard process deadline without pattern-based stopping for Auto Resume. The harness scores both arms using the final independent check.
 
+## Results
+
+| Paired cohort | Loop Watch v0.14 | Auto Resume 1.2.14 |
+| --- | ---: | ---: |
+| Six historical bugs with ordinary model responses | 1 / 6 | 3 / 6 |
+| Three historical hangs with one controlled model-stream interruption each | 0 / 3 | 0 / 3 |
+
+Both arms fixed PySnooper case 3. Auto Resume also passed tqdm cases 1 and 4. Four initial Loop Watch attempts in the ordinary cohort hit the 34-second idle window. The local tool adapter buffers ordinary model responses until an action is complete, so time spent generating an action can count as idle time in this setup.
+
+Loop Watch continued the original session in all three interrupted trials. It made a source change in the monitor termination case, and the independent reproduction still timed out. After the first comparison was interrupted, all three stall pairs were rerun together with the same settings. The ordinary results were retained. [Per-trial records](../demo/opencode-recovery-retest.json)
+
 ## Reproduce
 
 Use the project snapshots and dependencies in the [original harness instructions](real-bug-match.md), with the local Qwen3.5-9B Q4_K_M model and this checkout's Loop Watch CLI. The run uses two parallel slots, 12,288 context tokens across those slots, and a 145-second budget with eight seconds reserved for verification. On the test machine, Vulkan splits inference across an RTX 3050 and an integrated AMD GPU. Choose the appropriate llama.cpp device options for your machine. [Pinned model file](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/blob/3885219b6810/Qwen3.5-9B-Q4_K_M.gguf)
