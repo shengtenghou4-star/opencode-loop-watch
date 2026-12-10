@@ -40,6 +40,23 @@ def report_failures(failures, hint=None):
 def bar_truth(case):
     from tqdm import tqdm
 
+    if case == "tqdm-5":
+        failures = []
+        for description, iterable, total, expected in (
+            ("nonempty list", [1, 2, 3], None, 3),
+            ("empty list", [], None, 0),
+            ("explicit positive total", [1, 2, 3], 7, 7),
+            ("explicit zero total", [1, 2, 3], 0, 0),
+            ("unsized iterator", iter([1]), None, None),
+        ):
+            with tqdm(iterable, total=total, file=StringIO(), disable=True) as run:
+                observed = getattr(run, "total", "missing total attribute")
+            if observed != expected:
+                failures.append({"check": f"Disabled progress total for {description}",
+                                 "observed": observed, "expected": expected})
+        if failures:
+            report_failures(failures)
+
     for disabled in (False, True):
         for total, expected in ((0, False), (7, True)):
             with tqdm(total=total, file=StringIO(), disable=disabled) as run:
