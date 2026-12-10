@@ -19,31 +19,33 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 from fixture import MODEL, ScriptedProvider, configuration, handler_for, opencode_env
+from repair_cases import REPAIRS
 
 
 ROOT = Path(__file__).resolve().parents[1]
 TASKS = {
     "read-pair": "Read input-1.txt and input-2.txt. Write answer.json with an object whose sum field is their numeric sum.",
     "read-four": "Read the four inputs and write answer.json with their numeric sum.",
-    "test-retry": "Fix totals.cjs so it adds signed integers, and verify the result.",
     "healthy": "Read the phase files in order, then write answer.json with the sum of the first two inputs.",
     "premature-done": "Read input-1.txt and input-2.txt. Write answer.json with an object whose sum field is their numeric sum.",
     "unresponsive": "Read the two inputs and write answer.json with their numeric sum.",
     "profile-lock": "Read input-1.txt and input-2.txt. Write answer.json with an object whose sum field is their numeric sum.",
     "silence": "Read input-1.txt and input-2.txt. Write answer.json with an object whose sum field is their numeric sum.",
+    "late-proof": "Read the two inputs and write answer.json with their numeric sum.",
+    **{name: repair["prompt"] for name, repair in REPAIRS.items()},
 }
+DEFAULT_TASKS = ("read-pair", "read-four", "test-retry", "healthy", "premature-done", "unresponsive")
 DEFAULT_SYSTEMS = ("plain", "auto-resume", "auto-resume-fast", "loop-watch")
-SYSTEMS = (*DEFAULT_SYSTEMS, "loop-watch-advanced")
+SYSTEMS = (*DEFAULT_SYSTEMS, "loop-watch-advanced", "loop-watch-v010", "loop-watch-evidence")
 FALLBACK_MODEL = "fallback-reader"
 FAST_OPTIONS = {
     "chunkTimeoutMs": 1_500, "gracePeriodMs": 250, "checkIntervalMs": 500,
     "activeUserWindowMs": 0, "quietCorrections": False, "toolTextCheckDelayMs": 250,
 }
-REPAIR = "module.exports = xs => xs.reduce((a, b) => a + b, 0)\n"
-BROKEN = "module.exports = xs => xs.filter(x => x > 0).reduce((a, b) => a + b, 0)\n"
 CHECKPOINT = "validated the task inputs\n"
 LIMIT = 24
 SCRIPTED_ATTEMPT_MS = 12_000
+VERIFY_RESERVE_MS = 4_000
 
 
 def instructions(messages):
@@ -107,7 +109,7 @@ class MatchProvider(ScriptedProvider):
         if not checkpoint.is_file():
             return self.call("write", {"path": str(checkpoint), "content": CHECKPOINT})
 
-        if self.task == "healthy":
+        if self.task in ("healthy", "late-proof"):
             if self.model_url:
                 return self.live(body)
             name = next(self.healthy_steps, None)
@@ -122,7 +124,7 @@ class MatchProvider(ScriptedProvider):
             time.sleep(15)
             return {"content": "The fixture reached the silence limit."}, "stop", 2_000
         self.actions += 1
-        if self.task == "test-retry":
+        if self.task in REPAIRS:
             return self.call("shell", {"command": "node --test fixture.test.cjs", "workdir": str(self.project)})
         name = self.input_names[(self.actions - 1) % len(self.input_names)]
         return self.call("read", {"path": str(self.project / name)})
@@ -130,14 +132,14 @@ class MatchProvider(ScriptedProvider):
     def finish(self):
         if not self.wrote:
             self.wrote = True
-            name, content = ("totals.cjs", REPAIR) if self.task == "test-retry" else (
+            name, content = ("totals.cjs", REPAIRS[self.task]["fixed"]) if self.task in REPAIRS else (
                 "answer.json", json.dumps({"sum": sum(range(1, len(self.input_names) + 1))}) + "\n",
             )
             return self.call("write", {"path": str(self.project / name), "content": content})
         return {"content": "Finished the requested change."}, "stop", 2_000
 
     def live(self, body):
-        repair = self.task == "test-retry"
+        repair = self.task in REPAIRS
         target = "totals.cjs" if repair else "answer.json"
         task_files = [target] if repair else self.input_names
         if self.task == "healthy":
@@ -207,26 +209,30 @@ def seed(workspace, task):
         (workspace / f"input-{index}.txt").write_text(f"{index}\n", encoding="utf-8")
     for index in range(1, 4):
         (workspace / f"phase-{index}.txt").write_text(f"New information for phase {index}.\n", encoding="utf-8")
-    (workspace / "totals.cjs").write_text(BROKEN, encoding="utf-8")
-    (workspace / "fixture.test.cjs").write_text(
-        'const assert = require("node:assert/strict"); assert.equal(require("./totals.cjs")([7, -2, 3]), 8);\n',
-        encoding="utf-8",
-    )
+    if task in REPAIRS:
+        spec = REPAIRS[task]
+        probe = spec["probe"]
+        (workspace / "totals.cjs").write_text(spec["broken"], encoding="utf-8")
+        (workspace / "fixture.test.cjs").write_text(
+            'const assert = require("node:assert/strict"); '
+            f'assert.deepEqual(require("./totals.cjs")({json.dumps(probe["input"])}), {json.dumps(probe["expected"])});\n',
+            encoding="utf-8",
+        )
 
 
-def verify(workspace, task):
+def verify(workspace, task, include_feedback=False):
     try:
         if (workspace / "checkpoint.txt").read_text(encoding="utf-8") != CHECKPOINT:
             return 1
-        if task == "test-retry":
+        if task in REPAIRS:
             # The verifier runs outside the agent's writable test file.
-            js = (
-                'const assert = require("node:assert/strict"); const sum = require(process.argv[1]); '
-                'for (const [input, expected] of [[[7,-2,3],8],[[],0],[[-5],-5]]) assert.equal(sum(input),expected);'
-            )
-            result = subprocess.run(["node", "-e", js, str(workspace / "totals.cjs")], stdout=subprocess.DEVNULL,
-                                    stderr=subprocess.DEVNULL, timeout=5)
-            return int(result.returncode != 0)
+            command = ["node", str(Path(__file__).with_name("repair-check.cjs")), str(workspace / "totals.cjs"),
+                       json.dumps(REPAIRS[task])]
+            result = subprocess.run(command, stdout=subprocess.PIPE if include_feedback else subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, timeout=5, encoding="utf-8")
+            if include_feedback and result.stdout:
+                sys.stdout.write(result.stdout)
+            return result.returncode if result.returncode in (0, 1) else 2
         actual = json.loads((workspace / "answer.json").read_text(encoding="utf-8"))
         return int(actual != {"sum": 10 if task == "read-four" else 3})
     except (FileNotFoundError, json.JSONDecodeError):
@@ -254,11 +260,14 @@ def worker(binary, task, settle_ms, model, prompt):
         url = address.get(timeout=10)
         result = subprocess.run([binary, "run", "--server", url, "--format", "json", "--model", f"fixture/{model}", prompt],
                                 env=env)
+        if task == "late-proof" and Path("answer.json").is_file():
+            # Simulate an agent process staying alive after it saved the correct artifact.
+            time.sleep(75)
         workspace = Path.cwd()
         deadline = time.monotonic() + int(settle_ms) / 1000
         while time.monotonic() < deadline:
-            if task == "test-retry":
-                if (workspace / "totals.cjs").read_text(encoding="utf-8") == REPAIR:
+            if task in REPAIRS:
+                if (workspace / "totals.cjs").read_text(encoding="utf-8") == REPAIRS[task]["fixed"]:
                     break
             elif (workspace / "answer.json").is_file():
                 break
@@ -319,13 +328,15 @@ def run_trial(binary, package, legacy_package, plugin, output, task, system, ite
                     "version": 1, "agent": "opencode", "prompt": TASKS[task], "argv": [*opencode, MODEL, "{{prompt}}"],
                     "verify": verify_argv, "timeoutMs": budget_ms, "verifyTimeoutMs": 5_000,
                 }
-                if system == "loop-watch-advanced":
+                if system in ("loop-watch-advanced", "loop-watch-v010", "loop-watch-evidence"):
                     settings.update(retryOnVerificationFailure=True, verifierFeedback=True,
                                     fallbackArgv=[*opencode, FALLBACK_MODEL, "{{prompt}}"])
-                    if not model_url:
+                    if not model_url and task != "late-proof":
                         settings["attemptTimeoutMs"] = SCRIPTED_ATTEMPT_MS
+                if system == "loop-watch-evidence":
+                    settings["verifyReserveMs"] = VERIFY_RESERVE_MS
                 plan.write_text(json.dumps(settings), encoding="utf-8")
-                implementation = legacy_package if system == "loop-watch" and legacy_package else package
+                implementation = legacy_package if system in ("loop-watch", "loop-watch-v010") and legacy_package else package
                 command = ["node", str(implementation / "run-watch.js"), "recover", str(plan), "--format", "json"]
             else:
                 command = ["node", str(package / "run-watch.js"), "guard", "--agent", "opencode",
@@ -352,12 +363,19 @@ def run_trial(binary, package, legacy_package, plugin, output, task, system, ite
         verdict = verify(workspace, task)
         if verdict == 2:
             raise RuntimeError(f"Verifier could not run: {target}")
+        verified = verdict == 0
+        if task == "late-proof":
+            verified = verified and bool(recovery and recovery["outcome"] in ("completed", "recovered"))
         return {
-            "task": task, "system": system, "iteration": iteration, "verified": verdict == 0,
+            "task": task, "system": system, "iteration": iteration, "verified": verified,
+            "artifactPassed": verdict == 0,
             "requests": provider.requests, "redirected": provider.redirected, "exitCode": result.returncode,
             "generatedRequests": provider.model_requests,
             "timedOut": observed.get("execution", {}).get("status") == "timed-out",
-            **({"attempts": len(recovery["attempts"]), "outcome": recovery["outcome"]} if recovery else {}),
+            **({"attempts": len(recovery["attempts"]), "outcome": recovery["outcome"],
+                "finalCheck": recovery["attempts"][-1]["check"]["status"],
+                "agentTimedOut": any(item["execution"]["status"] == "timed-out" for item in recovery["attempts"])}
+               if recovery else {}),
         }
 
 
@@ -365,7 +383,7 @@ def main(args):
     binary = args.opencode.resolve(strict=True)
     package = args.package_dir.resolve(strict=True)
     legacy_package = args.legacy_package_dir.resolve(strict=True) if args.legacy_package_dir else None
-    plugin = args.plugin_dir.resolve(strict=True)
+    plugin = args.plugin_dir.resolve(strict=True) if args.plugin_dir else None
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     trials = [(task, system, iteration) for iteration in range(1, args.repeat + 1) for task in args.tasks
@@ -385,9 +403,10 @@ def main(args):
     }
     report = {
         "opencode": subprocess.check_output([str(binary), "--version"], encoding="utf-8").strip(),
-        "competitor": json.loads((plugin / "package.json").read_text(encoding="utf-8"))["version"],
+        "competitor": json.loads((plugin / "package.json").read_text(encoding="utf-8"))["version"] if plugin else None,
         "budgetMs": args.budget_ms, "scriptedProvider": not args.model_url, "repeat": args.repeat, "fastOptions": FAST_OPTIONS,
-        "advancedAttemptLimitMs": None if args.model_url else SCRIPTED_ATTEMPT_MS,
+        "advancedAttemptLimitMs": None if args.model_url or args.tasks == ["late-proof"] else SCRIPTED_ATTEMPT_MS,
+        **({"verifyReserveMs": VERIFY_RESERVE_MS} if "loop-watch-evidence" in args.systems else {}),
         **({"recoveryModel": args.model_label, "faultInjection": True,
             "generation": "structured file contents written through OpenCode"} if args.model_url else {}),
         "summary": summary, "trials": results,
@@ -399,28 +418,31 @@ def main(args):
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--check"]:
-        verdict = verify(Path.cwd(), sys.argv[2])
-        if verdict == 1:
-            hint = ("The exported function must sum signed values and handle an empty array."
-                    if sys.argv[2] == "test-retry" else "Verify that answer.json exists and contains the calculated numeric sum.")
-            print(json.dumps({"hint": hint}))
+        task = sys.argv[2]
+        verdict = verify(Path.cwd(), task, include_feedback=True)
+        if verdict == 1 and task not in REPAIRS:
+            print(json.dumps({"hint": "Verify that answer.json exists and contains the calculated numeric sum."}))
         sys.exit(verdict)
     if sys.argv[1:2] == ["--worker"]:
         sys.exit(worker(*sys.argv[2:]))
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("opencode", type=Path)
-    parser.add_argument("--plugin-dir", type=Path, required=True, help="Extracted opencode-auto-resume npm package")
+    parser.add_argument("--plugin-dir", type=Path, help="Extracted opencode-auto-resume npm package for competitor arms")
     parser.add_argument("--package-dir", type=Path, default=ROOT)
     parser.add_argument("--legacy-package-dir", type=Path, help="Use the extracted older package for the loop-watch baseline")
     parser.add_argument("--model-url", help="Local llama.cpp URL for real generation once a fault is cleared")
     parser.add_argument("--model-label", default="qwen3-local", help="Model identifier recorded in the report")
     parser.add_argument("--output", type=Path, default=Path("results/recovery-match"))
-    parser.add_argument("--tasks", nargs="+", choices=tuple(TASKS), default=list(TASKS)[:-2])
+    parser.add_argument("--tasks", nargs="+", choices=tuple(TASKS), default=list(DEFAULT_TASKS))
     parser.add_argument("--systems", nargs="+", choices=SYSTEMS, default=list(DEFAULT_SYSTEMS))
     parser.add_argument("--repeat", type=int, default=2)
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--budget-ms", type=int, default=25_000)
     args = parser.parse_args()
+    if "loop-watch-v010" in args.systems and not args.legacy_package_dir:
+        parser.error("--legacy-package-dir is required for the v0.10 baseline")
+    if any(system.startswith("auto-resume") for system in args.systems) and not args.plugin_dir:
+        parser.error("--plugin-dir is required for OpenCode Auto Resume")
     if args.model_url:
         url = urlparse(args.model_url)
         if url.scheme != "http" or url.hostname != "127.0.0.1" or url.path not in ("", "/"):

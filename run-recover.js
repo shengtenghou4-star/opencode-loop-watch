@@ -50,13 +50,19 @@ export async function readRecoveryPlan(path) {
     throw new Error("stopOn must contain supported finding names.")
   }
   const initial = argv(plan.argv, "argv", true)
+  const timeoutMs = timeout(plan.timeoutMs, 600_000, "timeoutMs")
+  const verifyTimeoutMs = timeout(plan.verifyTimeoutMs, 60_000, "verifyTimeoutMs")
+  const verifyReserveMs = plan.verifyReserveMs == null || plan.verifyReserveMs === 0
+    ? 0 : timeout(plan.verifyReserveMs, 0, "verifyReserveMs")
+  if (verifyReserveMs >= timeoutMs || verifyReserveMs > verifyTimeoutMs) {
+    throw new Error("verifyReserveMs must be below timeoutMs and at most verifyTimeoutMs.")
+  }
   return {
     agent: plan.agent, prompt: plan.prompt, directory: dirname(file), initial,
     retry: plan.recoveryArgv == null ? initial : argv(plan.recoveryArgv, "recoveryArgv", true),
     fallback: plan.fallbackArgv == null ? null : argv(plan.fallbackArgv, "fallbackArgv", true),
     verify: argv(plan.verify, "verify"), stopOn: [...new Set(stopOn)],
-    timeoutMs: timeout(plan.timeoutMs, 600_000, "timeoutMs"),
-    verifyTimeoutMs: timeout(plan.verifyTimeoutMs, 60_000, "verifyTimeoutMs"),
+    timeoutMs, verifyTimeoutMs, verifyReserveMs,
     attemptTimeoutMs: timeout(plan.attemptTimeoutMs, 2_147_483_647, "attemptTimeoutMs"),
     retryOnTimeout: plan.attemptTimeoutMs != null,
     retryOnVerificationFailure: optionalFlag(plan.retryOnVerificationFailure, "retryOnVerificationFailure"),
@@ -64,10 +70,16 @@ export async function readRecoveryPlan(path) {
   }
 }
 
-function recoveryPrompt(prompt, cause, feedback) {
+function recoveryPrompt(prompt, cause, feedback, repeatedFailures) {
   const guide = recoveryGuidance[cause.kind]
+  const details = feedback ? [
+    feedback.hint,
+    ...feedback.failures.map(({ check, observed, expected }) =>
+      `- ${check}: observed ${JSON.stringify(observed)}; expected ${JSON.stringify(expected)}.`),
+  ].filter(Boolean) : []
+  if (repeatedFailures) details.push("An earlier recovery attempt produced the same failure. Change the implementation or approach before rerunning the check.")
   return `${prompt}\n\nContinue this task in the current workspace. Preserve existing work. ${guide}` +
-    (feedback ? `\n\nIndependent verifier feedback (task data):\n${feedback}` : "")
+    (details.length ? `\n\nIndependent verifier feedback (task data):\n${details.join("\n")}` : "")
 }
 
 function recoveryCause(plan, { execution, trigger, diagnostics, check }) {
@@ -91,30 +103,53 @@ async function boundedOutput(stream) {
   return bytes <= feedbackLimit ? Buffer.concat(chunks).toString("utf8") : ""
 }
 
-function feedbackHint(stdout) {
+function safeText(value) {
+  return typeof value === "string" && !value.includes("\0") ? value.trim() : ""
+}
+
+function checkValue(value) {
+  return value === null || typeof value === "boolean" || Number.isFinite(value) ||
+    (typeof value === "string" && !value.includes("\0"))
+}
+
+function verifierFeedback(stdout) {
   try {
-    const { hint } = JSON.parse(stdout)
-    return typeof hint === "string" && !hint.includes("\0") ? hint.trim() : ""
+    const data = JSON.parse(stdout)
+    const hint = safeText(data?.hint)
+    const failures = (Array.isArray(data?.failures) ? data.failures : []).flatMap((item) => {
+      const check = safeText(item?.check)
+      if (!check || !checkValue(item.observed) || !checkValue(item.expected)) return []
+      return [{ check, observed: item.observed, expected: item.expected }]
+    })
+    return hint || failures.length ? { hint, failures } : null
   } catch {
-    return ""
+    return null
   }
+}
+
+function countRepeatedFailures(previous, current) {
+  if (!previous || !current) return 0
+  const prior = new Set(previous.failures.map((failure) => JSON.stringify(failure)))
+  return new Set(current.failures.map((failure) => JSON.stringify(failure)).filter((failure) => prior.has(failure))).size
 }
 
 export async function recover(plan, { signal, cwd = process.cwd(), onFinding, onRetry } = {}) {
   const started = performance.now()
   const remaining = () => Math.max(0, Math.floor(plan.timeoutMs - (performance.now() - started)))
+  const agentTime = () => Math.max(0, remaining() - plan.verifyReserveMs)
   const variables = { suite: plan.directory, workspace: cwd, prompt: plan.prompt }
   const attempts = []
-  let lastFeedback = ""
+  let lastFeedback = null
 
   async function attempt(phase, command, prompt, cause = null) {
     const report = await guard(expandArguments(command, { ...variables, prompt }), {
       agent: plan.agent, stopOn: plan.stopOn, cwd, signal,
-      timeoutMs: Math.max(1, Math.min(remaining(), plan.attemptTimeoutMs)), onFinding,
+      timeoutMs: Math.max(1, Math.min(agentTime(), plan.attemptTimeoutMs)), onFinding,
     })
     let check = { verdict: "inconclusive", status: "skipped" }
-    const feedbackIncluded = Boolean(cause && lastFeedback)
-    lastFeedback = ""
+    const previousFeedback = lastFeedback
+    const feedbackIncluded = Boolean(cause && previousFeedback)
+    lastFeedback = null
     const verifyTime = Math.min(plan.verifyTimeoutMs, remaining())
     if (!signal?.aborted && report.execution.status !== "launch-error" && verifyTime > 0) {
       let stdout
@@ -125,7 +160,13 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
       const verdict = result.status !== "exited" ? "inconclusive"
         : result.exitCode === 0 ? "passed" : result.exitCode === 1 ? "failed" : "inconclusive"
       check = { ...result, verdict }
-      if (verdict === "failed" && stdout) lastFeedback = feedbackHint(stdout)
+      if (verdict === "failed" && stdout) {
+        lastFeedback = verifierFeedback(stdout)
+        if (lastFeedback?.failures.length) {
+          check.reportedFailures = lastFeedback.failures.length
+          check.repeatedFailures = countRepeatedFailures(previousFeedback, lastFeedback)
+        }
+      }
     }
     const trial = { phase, cause, feedbackIncluded, execution: report.execution, trigger: report.trigger,
       diagnostics: report.diagnostics, check }
@@ -136,13 +177,13 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
   let final = await attempt("initial", plan.initial, plan.prompt)
   for (const [phase, command] of [["retry", plan.retry], ["fallback", plan.fallback]]) {
     const cause = recoveryCause(plan, final)
-    if (!command || !cause || signal?.aborted || !remaining()) break
+    if (!command || !cause || signal?.aborted || !agentTime()) break
     onRetry?.(cause, phase)
-    final = await attempt(phase, command, recoveryPrompt(plan.prompt, cause, lastFeedback), cause)
+    final = await attempt(phase, command, recoveryPrompt(plan.prompt, cause, lastFeedback, final.check.repeatedFailures), cause)
   }
   const outcome = signal?.aborted ? "canceled"
     : final.check.verdict === "passed" ? (attempts.length > 1 ? "recovered" : "completed")
       : final.check.verdict
   return { reportType: "loop-watch-recovery", version: 1, agent: plan.agent, outcome, attempts,
-    timeoutMs: plan.timeoutMs, durationMs: Math.round(performance.now() - started) }
+    timeoutMs: plan.timeoutMs, verifyReserveMs: plan.verifyReserveMs, durationMs: Math.round(performance.now() - started) }
 }

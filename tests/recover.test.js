@@ -89,3 +89,45 @@ test("an attempt limit leaves time to verify and restart a silent agent", async 
   assert.equal(report.attempts[1].cause.kind, "attempt-timeout")
   assert.equal(report.attempts[1].check.verdict, "passed")
 })
+
+test("reserve verifies a correct artifact even when its agent keeps running", async (t) => {
+  const { result, report } = await run(t, "late-proof", undefined, false, {
+    timeoutMs: 4_000, verifyTimeoutMs: 2_000, verifyReserveMs: 1_500,
+  })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(report.outcome, "completed")
+  assert.equal(report.attempts.length, 1)
+  assert.equal(report.attempts[0].execution.status, "timed-out")
+  assert.equal(report.attempts[0].check.verdict, "passed")
+})
+
+test("passes structured observations to recovery without including them in the report", async (t) => {
+  const verify = [process.execPath, "-e", `
+    if (!require("node:fs").existsSync("answer.json")) {
+      console.log(JSON.stringify({ failures: [{ check: "Private fixture check", observed: false, expected: true }] }))
+      process.exitCode = 1
+    }`]
+  const { result, report } = await run(t, "needs-observation", verify, false, {
+    retryOnVerificationFailure: true, verifierFeedback: true,
+  })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(report.outcome, "recovered")
+  assert.equal(report.attempts[0].check.reportedFailures, 1)
+  assert.equal(report.attempts[1].feedbackIncluded, true)
+  assert.doesNotMatch(result.stdout, /Private fixture check/)
+})
+
+test("reports repeated verification evidence before the fallback", async (t) => {
+  const verify = [process.execPath, "-e", `
+    if (!require("node:fs").existsSync("answer.json")) {
+      console.log(JSON.stringify({ failures: [{ check: "Result exists", observed: false, expected: true }] }))
+      process.exitCode = 1
+    }`]
+  const { result, report } = await run(t, "always-stall", verify, false, {
+    fallbackArgv: [process.execPath, agent, "{{prompt}}", "clean"], verifierFeedback: true,
+  })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(report.attempts[0].check.repeatedFailures, 0)
+  assert.equal(report.attempts[1].check.repeatedFailures, 1)
+  assert.equal(report.attempts[2].feedbackIncluded, true)
+})

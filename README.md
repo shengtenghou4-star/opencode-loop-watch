@@ -21,11 +21,25 @@ The default plan retries once after a confirmed loop with the original task and 
 | `retryOnVerificationFailure` | Retry a clean exit with a valid trace when the independent check rejects the output. |
 | `attemptTimeoutMs` | Limit each agent attempt separately and allow recovery if it times out and the check finds incomplete work. |
 | `fallbackArgv` | Run one final attempt with a user-selected command after a retry leaves another recovery condition. |
-| `verifierFeedback` | Forward a verifier's JSON `{"hint":"..."}` on exit 1. The stdout payload is capped at 2 KiB and the report records whether the hint was sent. |
+| `verifyReserveMs` | Shorten the agent's deadline to leave time for its independent verifier inside the total budget. |
+| `verifierFeedback` | Forward a text hint or structured failures from the verifier on exit 1. The stdout payload is capped at 2 KiB. |
+
+For structured feedback, have the verifier print one JSON object. Use `hint` for brief guidance and `failures` for observations the next attempt can act on.
+
+```json
+{
+  "hint": "Preserve the exported function.",
+  "failures": [{ "check": "Public example", "observed": 3, "expected": 2 }]
+}
+```
+
+The recovery report keeps counts of reported and repeated failures. Verifier text and values go only to the next agent attempt when feedback is enabled.
 
 `timeoutMs` limits the entire run, including verification and recovery. The verifier exits 0 for accepted output, 1 for incorrect or missing output, and 2 or higher if verification cannot finish. The command exits 0 for verified success, 2 for known failure, 1 for an inconclusive result, or 130 on cancellation.
 
 The expanded plan passed 10 of 12 controlled OpenCode trials. The v0.9 package passed 4 and OpenCode Auto Resume passed 2 on the same cases. See the [expanded comparison and reproduction commands](docs/bounded-recovery.md) and the [v0.9 comparison](docs/recovery-match.md).
+
+The reserved verification window accepted 3 of 3 correct outputs before the deadline when the agent stayed alive. The previous package accepted none before the deadline. See the [verifier evidence and local coding-model trials](docs/verifier-evidence.md).
 
 ## Guard a live run
 
