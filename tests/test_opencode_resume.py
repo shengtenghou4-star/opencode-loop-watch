@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 import unittest
 
-from adapters.opencode_resume import retained_context
+from adapters.opencode_resume import VERIFIER_FEEDBACK, edit_rejection, retained_context
 
 
 ROOT = Path.cwd().resolve()
@@ -54,6 +54,22 @@ class OpenCodeResumeTest(unittest.TestCase):
         error = exchange("read", {"path": "demo.py"}, "Error: file could not be read")
         self.assertIsNone(retained_context([TASK, *error, FEEDBACK], ROOT))
         self.assertIsNone(retained_context([TASK, {"role": "tool", "content": "Read file demo.py"}, FEEDBACK], ROOT))
+
+    def test_rejects_unchanged_source_without_confusing_indentation_changes(self):
+        edit = {"path": "demo.py", "oldString": "rate = 3\r\nlimit = 2", "newString": "rate = 3\nlimit = 2"}
+        self.assertEqual(edit_rejection(edit, ROOT), "unchanged")
+        self.assertIsNone(edit_rejection({**edit, "newString": "    rate = 3\nlimit = 2"}, ROOT))
+
+    def test_a_verifier_rejection_blocks_the_exact_prior_edit(self):
+        bad = {"path": "demo.py", "oldString": "rate = 2", "newString": "rate = 3"}
+        history = [TASK, *exchange("edit", bad, "Edited demo.py (1 replacement)")]
+        feedback = {"role": "user", "content": f"Continue.{VERIFIER_FEEDBACK}Observed 3; expected 7."}
+        context = retained_context([*history, feedback], ROOT)
+        self.assertEqual(edit_rejection({**bad, "path": str(ROOT / "demo.py")}, ROOT, context), "previously-failed")
+        self.assertIsNone(edit_rejection({**bad, "newString": "rate = 7"}, ROOT, context))
+        self.assertIsNone(edit_rejection({**bad, "path": "other.py"}, ROOT, context))
+        self.assertIsNone(edit_rejection(bad, ROOT, retained_context([*history, FEEDBACK], ROOT)))
+        self.assertIsNone(edit_rejection(bad, ROOT, retained_context([TASK, feedback, *history[1:]], ROOT)))
 
 
 if __name__ == "__main__":

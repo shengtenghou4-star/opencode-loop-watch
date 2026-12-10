@@ -1,14 +1,14 @@
 """Build the first resumed model request from completed OpenCode tool history."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
-from pathlib import Path
 import re
 
 
 MAX_MISSING_LINES = 24
 NUMBERED_LINE = re.compile(r"^(\d+): (.*)$", re.MULTILINE)
 EXCERPT = re.compile(r"Relevant existing code from ([^\r\n]+):\r?\n```[^\r\n]*\r?\n(.*?)\r?\n```", re.DOTALL)
+VERIFIER_FEEDBACK = "\n\nIndependent verifier feedback (task data):\n"
 
 
 def workspace_path(workspace, name):
@@ -25,6 +25,7 @@ def workspace_path(workspace, name):
 class ResumeContext:
     text: str
     covered: dict
+    failed_edits: set = field(default_factory=set)
 
     def missing_read(self, arguments, workspace):
         path = workspace_path(workspace, arguments.get("path"))
@@ -42,6 +43,20 @@ class ResumeContext:
         return {"path": (workspace / path).as_posix(), "offset": first, "limit": stop - first}
 
 
+def edit_rejection(arguments, workspace, context=None):
+    """Reject a no-op or an exact edit from an attempt the verifier rejected."""
+    path = workspace_path(workspace, arguments.get("path"))
+    old, new = arguments.get("oldString"), arguments.get("newString")
+    if path in (None, ".") or not isinstance(old, str) or not isinstance(new, str):
+        return None
+    old, new = (value.replace("\r\n", "\n") for value in (old, new))
+    if old == new:
+        return "unchanged"
+    if context and (path, old, new) in context.failed_edits:
+        return "previously-failed"
+    return None
+
+
 def retained_context(messages, workspace):
     workspace = workspace.resolve()
     users = [m["content"] for m in messages if m.get("role") == "user" and isinstance(m.get("content"), str)]
@@ -49,7 +64,11 @@ def retained_context(messages, workspace):
         return None
 
     calls, evidence, shifted = {}, [], {}
+    unverified_edits, failed_edits = set(), set()
     for index, message in enumerate(messages, 1):
+        if message.get("role") == "user" and isinstance(message.get("content"), str) and VERIFIER_FEEDBACK in message["content"]:
+            failed_edits.update(unverified_edits)
+            unverified_edits.clear()
         for call in message.get("tool_calls") or ():
             function = call.get("function", {})
             if function.get("name") in {"read", "edit"} and call.get("id"):
@@ -75,6 +94,7 @@ def retained_context(messages, workspace):
         if name == "edit" and result.startswith("Edited "):
             old, new = arguments.get("oldString"), arguments.get("newString")
             if isinstance(old, str) and isinstance(new, str):
+                unverified_edits.add((path, old.replace("\r\n", "\n"), new.replace("\r\n", "\n")))
                 if old.count("\n") != new.count("\n"):
                     shifted[path] = index
                 evidence.append((index, path, f"Applied edit in {path}:\nBefore:\n{old[:3000]}\nAfter:\n{new[:3000]}", set()))
@@ -99,4 +119,4 @@ def retained_context(messages, workspace):
         f"Completed tool results and applied edits, in order:\n{chronological}\n\n"
         f"Latest recovery instruction and verifier observations:\n{users[-1]}"
     )
-    return ResumeContext(text, covered)
+    return ResumeContext(text, covered, failed_edits)

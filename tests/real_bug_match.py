@@ -27,7 +27,7 @@ from fixture import MODEL, configuration, opencode_env
 from recovery_match import FAST_OPTIONS, instrument_plugin, worker
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from adapters.opencode_resume import MAX_MISSING_LINES, retained_context
+from adapters.opencode_resume import MAX_MISSING_LINES, edit_rejection, retained_context
 
 
 CHECKS = Path(__file__).with_name("real_bug_checks.py").resolve()
@@ -159,7 +159,7 @@ def read_local_action_stream(response, first_chunk_only, on_progress):
 
 
 def local_action(origin, data, workspace, line_edits, first_chunk_only, inspect_first, request_log, on_progress=None,
-                 *, context=None, allow_missing=False):
+                 *, context=None, allow_missing=False, correction=None):
     """Use a JSON grammar for the local model's action and forward that action to OpenCode."""
     functions = {tool["function"]["name"]: tool["function"]["parameters"] for tool in data["tools"]
                  if tool.get("function", {}).get("name") in {"read", "grep", "glob", "edit", "write"}}
@@ -173,7 +173,7 @@ def local_action(origin, data, workspace, line_edits, first_chunk_only, inspect_
         editing = "Use replace_lines with the smallest inclusive line range and new text, preserving indentation. "
     else:
         editing = "Use edit with exact old and new text from the file. "
-    if context:
+    if context or correction:
         functions = {name: schema for name, schema in functions.items() if name in {"replace_lines", "edit"}}
         if allow_missing:
             properties = {"path": {"type": "string"}, "offset": {"type": "integer", "minimum": 1},
@@ -193,10 +193,11 @@ def local_action(origin, data, workspace, line_edits, first_chunk_only, inspect_
         + editing + "Use finish after you have edited source. "
         f"Available actions and schemas: {json.dumps(functions)}"
     )
-    if context:
+    if context or correction:
         system = (
             "Act on the retained source and the latest independent verifier observations. "
-            "Reconsider the applied edit against each reported expected result and all original task requirements. "
+            "Treat prior edits as evidence. Change the behavior that failed the independent check. "
+            "Honor each expected result and all original task requirements. "
             + editing + "Use one source edit as the next action when the necessary lines are available. "
             + ("Use read_missing only for one precise missing span essential to the change. " if allow_missing else "")
             + "Return one action object matching the supplied schema. Use paths relative to the workspace."
@@ -214,6 +215,8 @@ def local_action(origin, data, workspace, line_edits, first_chunk_only, inspect_
                 content = json.dumps(content)
             prefix = "Tool returned:\n" if role == "tool" else ""
             messages.append({"role": "user", "content": prefix + content[:8000]})
+    if correction:
+        messages.append({"role": "user", "content": correction})
     prompt = {
         "model": MODEL, "messages": messages, "temperature": 0, "seed": 42, "max_tokens": 450,
         "chat_template_kwargs": {"enable_thinking": False},
@@ -222,8 +225,8 @@ def local_action(origin, data, workspace, line_edits, first_chunk_only, inspect_
     if first_chunk_only or on_progress:
         prompt.update(stream=True, return_progress=bool(on_progress), stream_options={"include_usage": True})
     serialized = json.dumps(prompt).encode()
-    request_log["modelInputSha256"] = sha256(serialized).hexdigest()
-    request_log["modelInputCharacters"] = sum(len(message["content"]) for message in messages)
+    request_log.setdefault("modelInputSha256", sha256(serialized).hexdigest())
+    request_log.setdefault("modelInputCharacters", sum(len(message["content"]) for message in messages))
     request_log["modelCalls"] = request_log.get("modelCalls", 0) + 1
     request = Request(origin + "/v1/chat/completions", serialized, {"Content-Type": "application/json"})
     with urlopen(request, timeout=120) as response:
@@ -248,6 +251,29 @@ def local_action(origin, data, workspace, line_edits, first_chunk_only, inspect_
     if action["name"] == "replace_lines":
         action = line_edit(action["arguments"], workspace)
     return action, usage
+
+
+def check_resume_action(action, request, workspace, context):
+    name, arguments = action["name"], action["arguments"]
+    if name == "read_missing" and context:
+        missing = context.missing_read(arguments, workspace)
+        if missing:
+            request["missingRead"] = missing
+            return {"name": "read", "arguments": missing}, None
+        request["rejectedRead"] = arguments
+        return action, "The requested lines are already visible or the read was invalid. Make the edit from the available source."
+    if name == "edit":
+        reason = edit_rejection(arguments, workspace, context)
+        if reason:
+            request.setdefault("rejectedEdits", []).append({"reason": reason, "proposal": request["action"]})
+            why = ("The proposed edit would leave the current code unchanged." if reason == "unchanged"
+                   else "The independent verifier already rejected this exact edit.")
+            return action, (
+                f"{why} No file was modified. Current target lines:\n{arguments['oldString'][:2400]}\n\n"
+                "Propose a different source change that makes the verifier's observed result match the expected result. "
+                "Use the retained context and preserve the other requirements."
+            )
+    return action, None
 
 
 def source_hint(case, workspace, numbered=False):
@@ -291,13 +317,15 @@ def proxy_for(origin, requests, deepseek, minimax, stall_after_tool, trial_done,
             if local_json and work:
                 last_generated = None
                 context = None
+                mode = None
                 allow_missing = False
-                if progress_file and progress_file.with_suffix(".resume-edit").is_file():
+                resumed = bool(progress_file and progress_file.with_suffix(".resume-edit").is_file())
+                if resumed:
+                    context = retained_context(data["messages"], workspace)
                     with focus_lock:
                         mode = focus_modes.get(progress_file, "edit-or-missing")
                         focus_modes[progress_file] = None
                     if mode:
-                        context = retained_context(data["messages"], workspace)
                         allow_missing = mode == "edit-or-missing"
                         request["resumeMode"] = mode if context else "no-retained-source"
 
@@ -323,20 +351,21 @@ def proxy_for(origin, requests, deepseek, minimax, stall_after_tool, trial_done,
                 try:
                     progress = report_progress if progress_file else None
                     action, usage = local_action(origin, data, workspace, line_edits, stall, stall_after_tool and not after_tool,
-                                                 request, progress, context=context, allow_missing=allow_missing)
-                    if action["name"] == "read_missing" and context:
-                        missing = context.missing_read(action["arguments"], workspace)
-                        if missing:
-                            with focus_lock:
-                                focus_modes[progress_file] = "edit-only"
-                            request["missingRead"] = missing
-                            action = {"name": "read", "arguments": missing}
-                        else:
-                            request["rejectedRead"] = action["arguments"]
+                                                 request, progress, context=context if mode else None, allow_missing=allow_missing)
+                    if resumed:
+                        action, correction = check_resume_action(action, request, workspace, context)
+                        if correction:
                             action, next_usage = local_action(origin, data, workspace, line_edits, False, False,
-                                                              request, progress, context=context)
+                                                              request, progress, context=context, correction=correction)
                             usage = {field: usage.get(field, 0) + next_usage.get(field, 0)
                                      for field in ("prompt_tokens", "completion_tokens")}
+                            action, correction = check_resume_action(action, request, workspace, context)
+                            if correction:
+                                request["text"] = "The revised proposal still did not provide an acceptable source change."
+                                action = {"name": "finish", "arguments": {"status": request["text"]}}
+                        if request.get("missingRead") and action["name"] == "read":
+                            with focus_lock:
+                                focus_modes[progress_file] = "edit-only"
                     name, arguments = action["name"], action["arguments"]
                 except ClientClosed:
                     return
@@ -550,6 +579,7 @@ def run_trial(args, origin, job):
             "modelProgressEvents": sum(attempt["execution"].get("inactivity", {}).get("modelProgressEvents", 0) for attempt in attempts),
             "resumedFocusRequests": sum(request.get("resumeMode") in {"edit-or-missing", "edit-only"} for request in requests),
             "rejectedResumeReads": sum("rejectedRead" in request for request in requests),
+            "rejectedResumeEdits": sum(len(request.get("rejectedEdits", [])) for request in requests),
         }
         (output / "result.json").write_text(json.dumps(row, indent=2), encoding="utf-8")
         print(json.dumps(row), flush=True)
