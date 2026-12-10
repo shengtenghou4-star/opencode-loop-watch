@@ -1,0 +1,102 @@
+"""Build the first resumed model request from completed OpenCode tool history."""
+
+from dataclasses import dataclass
+import json
+from pathlib import Path
+import re
+
+
+MAX_MISSING_LINES = 24
+NUMBERED_LINE = re.compile(r"^(\d+): (.*)$", re.MULTILINE)
+EXCERPT = re.compile(r"Relevant existing code from ([^\r\n]+):\r?\n```[^\r\n]*\r?\n(.*?)\r?\n```", re.DOTALL)
+
+
+def workspace_path(workspace, name):
+    if not isinstance(name, str) or not name or "\0" in name:
+        return None
+    name = re.sub(r"^/([A-Za-z])/", r"\1:/", name) if workspace.drive else name
+    try:
+        return (workspace / name).resolve().relative_to(workspace).as_posix()
+    except (OSError, ValueError):
+        return None
+
+
+@dataclass
+class ResumeContext:
+    text: str
+    covered: dict
+
+    def missing_read(self, arguments, workspace):
+        path = workspace_path(workspace, arguments.get("path"))
+        offset, limit = arguments.get("offset"), arguments.get("limit")
+        reason = arguments.get("reason")
+        if (path in (None, ".") or type(offset) is not int or type(limit) is not int
+                or offset < 1 or not 1 <= limit <= MAX_MISSING_LINES or not isinstance(reason, str) or not reason.strip()):
+            return None
+        known = self.covered.get(path, set())
+        end = offset + limit
+        first = next((number for number in range(offset, end) if number not in known), None)
+        if first is None:
+            return None
+        stop = next((number for number in range(first + 1, end) if number in known), end)
+        return {"path": (workspace / path).as_posix(), "offset": first, "limit": stop - first}
+
+
+def retained_context(messages, workspace):
+    workspace = workspace.resolve()
+    users = [m["content"] for m in messages if m.get("role") == "user" and isinstance(m.get("content"), str)]
+    if len(users) < 2:
+        return None
+
+    calls, evidence, shifted = {}, [], {}
+    for index, message in enumerate(messages, 1):
+        for call in message.get("tool_calls") or ():
+            function = call.get("function", {})
+            if function.get("name") in {"read", "edit"} and call.get("id"):
+                try:
+                    arguments = json.loads(function.get("arguments", ""))
+                    path = workspace_path(workspace, arguments.get("path"))
+                except (AttributeError, TypeError, ValueError):
+                    continue
+                if path not in (None, "."):
+                    calls[call["id"]] = (function["name"], path, arguments)
+        if message.get("role") != "tool":
+            continue
+        request = calls.pop(message.get("tool_call_id"), None)
+        result = message.get("content")
+        if request is None or not isinstance(result, str):
+            continue
+        name, path, arguments = request
+        if name == "read" and result.startswith("Read file "):
+            rows = NUMBERED_LINE.findall(result[:6400])
+            if rows:
+                output = "\n".join(f"{line}: {text}" for line, text in rows)
+                evidence.append((index, path, f"Read {path}:\n{output}", {int(line) for line, _ in rows}))
+        if name == "edit" and result.startswith("Edited "):
+            old, new = arguments.get("oldString"), arguments.get("newString")
+            if isinstance(old, str) and isinstance(new, str):
+                if old.count("\n") != new.count("\n"):
+                    shifted[path] = index
+                evidence.append((index, path, f"Applied edit in {path}:\nBefore:\n{old[:3000]}\nAfter:\n{new[:3000]}", set()))
+    if not evidence:
+        return None
+
+    # Only block ranges whose contents are actually shown in the compact request.
+    covered = {}
+    for name, excerpt in EXCERPT.findall(users[0]):
+        path = workspace_path(workspace, name)
+        if path not in (None, ".") and path not in shifted:
+            covered.setdefault(path, set()).update(int(line) for line, _ in NUMBERED_LINE.findall(excerpt))
+    retained = []
+    for index, path, description, lines in evidence[-3:]:
+        stale = bool(lines and index < shifted.get(path, 0))
+        if not stale:
+            covered.setdefault(path, set()).update(lines)
+        retained.append(description + ("\nLine numbers precede a later edit." if stale else ""))
+    chronological = "\n\n".join(retained)
+    text = (
+        f"Original task and any initial source excerpt:\n{users[0]}\n\n"
+        f"Completed tool results and applied edits, in order:\n{chronological}\n\n"
+        f"Latest recovery instruction and verifier observations:\n{users[-1]}"
+    )
+    return ResumeContext(text, covered)

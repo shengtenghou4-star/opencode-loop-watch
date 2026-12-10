@@ -65,6 +65,7 @@ export async function readRecoveryPlan(path) {
     ? null : timeout(plan.modelGenerationIdleMs, null, "modelGenerationIdleMs")
   const resumeOnVerificationFailure = optionalFlag(plan.resumeOnVerificationFailure, "resumeOnVerificationFailure")
   const resumeFallbackOnNewFeedback = optionalFlag(plan.resumeFallbackOnNewFeedback, "resumeFallbackOnNewFeedback")
+  const resumeEditFirst = optionalFlag(plan.resumeEditFirst, "resumeEditFirst")
   if (idleTimeoutMs === null && plan.idleStartupTimeoutMs != null) {
     throw new Error("idleStartupTimeoutMs requires idleTimeoutMs.")
   }
@@ -78,6 +79,7 @@ export async function readRecoveryPlan(path) {
   if (resumeFallbackOnNewFeedback && (!resumeOnVerificationFailure || plan.fallbackArgv == null)) {
     throw new Error("resumeFallbackOnNewFeedback requires resumeOnVerificationFailure and fallbackArgv.")
   }
+  if (resumeEditFirst && !resume) throw new Error("resumeEditFirst requires resumeArgv.")
   if (verifyReserveMs >= timeoutMs || verifyReserveMs > verifyTimeoutMs) {
     throw new Error("verifyReserveMs must be below timeoutMs and at most verifyTimeoutMs.")
   }
@@ -87,7 +89,7 @@ export async function readRecoveryPlan(path) {
     fallback: plan.fallbackArgv == null ? null : argv(plan.fallbackArgv, "fallbackArgv", true),
     verify: argv(plan.verify, "verify"), stopOn: [...new Set(stopOn)],
     timeoutMs, verifyTimeoutMs, verifyReserveMs, idleTimeoutMs, modelProgress, modelGenerationIdleMs,
-    resumeOnVerificationFailure, resumeFallbackOnNewFeedback,
+    resumeOnVerificationFailure, resumeFallbackOnNewFeedback, resumeEditFirst,
     idleStartupTimeoutMs: idleTimeoutMs == null ? null : timeout(plan.idleStartupTimeoutMs, idleTimeoutMs, "idleStartupTimeoutMs"),
     liveVerifyIntervalMs: plan.liveVerifyIntervalMs == null
       ? null : timeout(plan.liveVerifyIntervalMs, null, "liveVerifyIntervalMs"),
@@ -235,9 +237,10 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
     }) : null
     let report
     observedSession = session
+    const env = plan.resumeEditFirst ? { ...process.env, LOOP_WATCH_RESUME_EDIT_FIRST: session ? "1" : "0" } : undefined
     try {
       report = await guard(expandArguments(command, { ...variables, prompt, session }), {
-        agent: plan.agent, stopOn: plan.stopOn, cwd, signal, timeoutMs: attemptTime, onFinding,
+        agent: plan.agent, stopOn: plan.stopOn, cwd, env, signal, timeoutMs: attemptTime, onFinding,
         idleTimeoutMs: plan.idleTimeoutMs, idleStartupTimeoutMs: plan.idleStartupTimeoutMs,
         modelProgress: plan.modelProgress, modelGenerationIdleMs: phase === "initial" ? plan.modelGenerationIdleMs : null,
         onFileChange: live?.onFileChange,
@@ -304,5 +307,6 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
     ...(plan.modelGenerationIdleMs ? { modelGenerationIdleMs: plan.modelGenerationIdleMs } : {}),
     ...(plan.resumeOnVerificationFailure ? { resumeOnVerificationFailure: true } : {}),
     ...(plan.resumeFallbackOnNewFeedback ? { resumeFallbackOnNewFeedback: true } : {}),
+    ...(plan.resumeEditFirst ? { resumeEditFirst: true } : {}),
   }
 }

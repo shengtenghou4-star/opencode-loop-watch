@@ -233,6 +233,7 @@ test("a completed model stream clears its short timer while the agent uses the r
 
 test("concrete verifier feedback can continue the session after an incorrect edit", async (t) => {
   const argv = [process.execPath, "-e", `
+    if (process.env.LOOP_WATCH_RESUME_EDIT_FIRST !== "0") process.exit(9)
     console.log(JSON.stringify({ type: "step_start", sessionID: "ses_incorrect-edit" }))
   `, "--", "{{prompt}}"]
   const verify = [process.execPath, "-e", `
@@ -241,13 +242,14 @@ test("concrete verifier feedback can continue the session after an incorrect edi
       process.exitCode = 1
     }`]
   const resumeArgv = [process.execPath, "-e", `
+    if (process.env.LOOP_WATCH_RESUME_EDIT_FIRST !== "1") process.exit(9)
     if (process.argv[1] !== "ses_incorrect-edit" || !process.argv[2].includes("observed 0; expected -3")) process.exit(9)
     console.log(JSON.stringify({ type: "loop-watch.model-progress", processed: 1, phase: "generation" }))
     setTimeout(() => require("node:fs").writeFileSync("answer.json", '{"sum":9}'), 850)
   `, "--", "{{session}}", "{{prompt}}"]
   const { result, report } = await run(t, "unused", verify, false, {
     argv, resumeArgv, retryOnVerificationFailure: true, verifierFeedback: true, resumeOnVerificationFailure: true,
-    idleTimeoutMs: 3_000, modelProgress: true, modelGenerationIdleMs: 550,
+    idleTimeoutMs: 3_000, modelProgress: true, modelGenerationIdleMs: 550, resumeEditFirst: true,
   })
   assert.equal(result.status, 0, result.stderr)
   assert.equal(report.attempts[0].check.reportedFailures, 1)

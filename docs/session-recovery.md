@@ -17,6 +17,10 @@ Set `resumeOnVerificationFailure: true` with `retryOnVerificationFailure: true` 
 
 With `resumeFallbackOnNewFeedback: true` and a configured `fallbackArgv`, the last attempt can continue the existing session after a previous continuation. The resumed worker must have exited normally and the verifier must report a new observation. Duplicate records of the same failure count as one observation when choosing the route. The configured fallback command still handles a repeated failure or an interrupted retry.
 
+Set `resumeEditFirst: true` when the continuation command uses a compatible provider adapter. Loop Watch passes `LOOP_WATCH_RESUME_EDIT_FIRST=1` to resumed child processes and `0` to initial and fresh fallback processes in the plan. The [packaged Python adapter helper](../adapters/opencode_resume.py) builds an edit request from the original task, completed OpenCode tool results, prior edits, and the latest verifier observations.
+
+The local adapter offers an edit and one bounded request for missing source. It trims that request to an unseen range and then offers an edit. A request for already visible lines is sent back to the model with the edit schema, without a tool read. If the transcript has no completed source evidence, the adapter uses its usual tool choices.
+
 The native OpenCode smoke test exercised a silent run after a saved checkpoint. Loop Watch stopped the original process, continued its session in a new worker, and verified the resulting artifact. Run the scripted smoke test with the pinned OpenCode executable.
 
 ```sh

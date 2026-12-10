@@ -12,14 +12,14 @@ async function* record(source, file) {
 
 export async function guard(argv, {
   agent, policy = "conservative", stopOn, timeoutMs, idleTimeoutMs, idleStartupTimeoutMs,
-  trace, cwd, signal, onFinding, onFileChange, onSession, modelProgress, modelGenerationIdleMs,
+  trace, cwd, env, signal, onFinding, onFileChange, onSession, modelProgress, modelGenerationIdleMs,
 }) {
   const file = trace === undefined ? null : await open(trace, "wx", 0o600)
   let diagnostics
   let trigger
   try {
     const execution = await runProcess(argv, {
-      cwd, timeoutMs, idleTimeoutMs, idleStartupTimeoutMs, modelGenerationIdleMs, signal,
+      cwd, env, timeoutMs, idleTimeoutMs, idleStartupTimeoutMs, modelGenerationIdleMs, signal,
       async consumeStdout(source, stop, onActivity) {
         const input = file ? Readable.from(record(source, file), { objectMode: false }) : source
         diagnostics = await scanEvents(agent, input, (finding) => {

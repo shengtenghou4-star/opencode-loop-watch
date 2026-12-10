@@ -26,6 +26,9 @@ from urllib.request import Request, urlopen
 from fixture import MODEL, configuration, opencode_env
 from recovery_match import FAST_OPTIONS, instrument_plugin, worker
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from adapters.opencode_resume import MAX_MISSING_LINES, retained_context
+
 
 CHECKS = Path(__file__).with_name("real_bug_checks.py").resolve()
 ORIGINAL_CASES = {
@@ -155,7 +158,8 @@ def read_local_action_stream(response, first_chunk_only, on_progress):
     raise ValueError("The model stream ended without a terminal event")
 
 
-def local_action(origin, data, workspace, line_edits, first_chunk_only, inspect_first, request_log, on_progress=None):
+def local_action(origin, data, workspace, line_edits, first_chunk_only, inspect_first, request_log, on_progress=None,
+                 *, context=None, allow_missing=False):
     """Use a JSON grammar for the local model's action and forward that action to OpenCode."""
     functions = {tool["function"]["name"]: tool["function"]["parameters"] for tool in data["tools"]
                  if tool.get("function", {}).get("name") in {"read", "grep", "glob", "edit", "write"}}
@@ -169,7 +173,14 @@ def local_action(origin, data, workspace, line_edits, first_chunk_only, inspect_
         editing = "Use replace_lines with the smallest inclusive line range and new text, preserving indentation. "
     else:
         editing = "Use edit with exact old and new text from the file. "
-    if inspect_first:
+    if context:
+        functions = {name: schema for name, schema in functions.items() if name in {"replace_lines", "edit"}}
+        if allow_missing:
+            properties = {"path": {"type": "string"}, "offset": {"type": "integer", "minimum": 1},
+                          "limit": {"type": "integer", "minimum": 1, "maximum": MAX_MISSING_LINES},
+                          "reason": {"type": "string"}}
+            functions["read_missing"] = {"type": "object", "properties": properties, "required": list(properties)}
+    elif inspect_first:
         functions = {name: schema for name, schema in functions.items() if name in {"read", "grep", "glob"}}
     else:
         functions["finish"] = {"type": "object", "properties": {"status": {"type": "string"}}, "required": ["status"]}
@@ -182,8 +193,18 @@ def local_action(origin, data, workspace, line_edits, first_chunk_only, inspect_
         + editing + "Use finish after you have edited source. "
         f"Available actions and schemas: {json.dumps(functions)}"
     )
+    if context:
+        system = (
+            "Act on the retained source and the latest independent verifier observations. "
+            "Reconsider the applied edit against each reported expected result and all original task requirements. "
+            + editing + "Use one source edit as the next action when the necessary lines are available. "
+            + ("Use read_missing only for one precise missing span essential to the change. " if allow_missing else "")
+            + "Return one action object matching the supplied schema. Use paths relative to the workspace."
+        )
     messages = [{"role": "system", "content": system}]
-    for entry in data["messages"]:
+    if context:
+        messages.append({"role": "user", "content": context.text})
+    for entry in ([] if context else data["messages"]):
         role = entry["role"]
         if role == "assistant" and entry.get("tool_calls"):
             messages.append({"role": "assistant", "content": json.dumps(entry["tool_calls"])})
@@ -202,6 +223,8 @@ def local_action(origin, data, workspace, line_edits, first_chunk_only, inspect_
         prompt.update(stream=True, return_progress=bool(on_progress), stream_options={"include_usage": True})
     serialized = json.dumps(prompt).encode()
     request_log["modelInputSha256"] = sha256(serialized).hexdigest()
+    request_log["modelInputCharacters"] = sum(len(message["content"]) for message in messages)
+    request_log["modelCalls"] = request_log.get("modelCalls", 0) + 1
     request = Request(origin + "/v1/chat/completions", serialized, {"Content-Type": "application/json"})
     with urlopen(request, timeout=120) as response:
         if prompt.get("stream"):
@@ -215,6 +238,8 @@ def local_action(origin, data, workspace, line_edits, first_chunk_only, inspect_
             content, usage = result["choices"][0]["message"]["content"], result.get("usage", {})
     action = json.loads(content)
     request_log["action"] = {"name": action["name"], "arguments": dict(action["arguments"])}
+    if action["name"] == "read_missing":
+        return action, usage
     for field in ("path", "filePath"):
         path = action["arguments"].get(field)
         if isinstance(path, str):
@@ -239,6 +264,8 @@ def source_hint(case, workspace, numbered=False):
 
 def proxy_for(origin, requests, deepseek, minimax, stall_after_tool, trial_done, workspace, local_json, line_edits, progress_dir):
     first_stall = Lock()
+    focus_lock = Lock()
+    focus_modes = {}
 
     class Proxy(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -263,6 +290,16 @@ def proxy_for(origin, requests, deepseek, minimax, stall_after_tool, trial_done,
             requests.append(request)
             if local_json and work:
                 last_generated = None
+                context = None
+                allow_missing = False
+                if progress_file and progress_file.with_suffix(".resume-edit").is_file():
+                    with focus_lock:
+                        mode = focus_modes.get(progress_file, "edit-or-missing")
+                        focus_modes[progress_file] = None
+                    if mode:
+                        context = retained_context(data["messages"], workspace)
+                        allow_missing = mode == "edit-or-missing"
+                        request["resumeMode"] = mode if context else "no-retained-source"
 
                 def report_progress(phase):
                     nonlocal last_generated
@@ -284,8 +321,22 @@ def proxy_for(origin, requests, deepseek, minimax, stall_after_tool, trial_done,
                         last_generated = now
 
                 try:
+                    progress = report_progress if progress_file else None
                     action, usage = local_action(origin, data, workspace, line_edits, stall, stall_after_tool and not after_tool,
-                                                 request, report_progress if progress_file else None)
+                                                 request, progress, context=context, allow_missing=allow_missing)
+                    if action["name"] == "read_missing" and context:
+                        missing = context.missing_read(action["arguments"], workspace)
+                        if missing:
+                            with focus_lock:
+                                focus_modes[progress_file] = "edit-only"
+                            request["missingRead"] = missing
+                            action = {"name": "read", "arguments": missing}
+                        else:
+                            request["rejectedRead"] = action["arguments"]
+                            action, next_usage = local_action(origin, data, workspace, line_edits, False, False,
+                                                              request, progress, context=context)
+                            usage = {field: usage.get(field, 0) + next_usage.get(field, 0)
+                                     for field in ("prompt_tokens", "completion_tokens")}
                     name, arguments = action["name"], action["arguments"]
                 except ClientClosed:
                     return
@@ -449,6 +500,8 @@ def run_trial(args, origin, job):
                     settings.update(resumeOnVerificationFailure=True, verifierFeedback=True)
                 if args.resume_fallback_on_new_feedback:
                     settings["resumeFallbackOnNewFeedback"] = True
+                if args.resume_edit_first:
+                    settings["resumeEditFirst"] = True
                 plan.write_text(json.dumps(settings), encoding="utf-8")
                 command = [*cli, "recover", str(plan), "--format", "json"]
             else:
@@ -495,6 +548,8 @@ def run_trial(args, origin, job):
             "providerProgress": sum(request.get("providerProgress", 0) for request in requests),
             "providerGenerationMaxGapMs": max(request.get("providerGenerationMaxGapMs", 0) for request in requests),
             "modelProgressEvents": sum(attempt["execution"].get("inactivity", {}).get("modelProgressEvents", 0) for attempt in attempts),
+            "resumedFocusRequests": sum(request.get("resumeMode") in {"edit-or-missing", "edit-only"} for request in requests),
+            "rejectedResumeReads": sum("rejectedRead" in request for request in requests),
         }
         (output / "result.json").write_text(json.dumps(row, indent=2), encoding="utf-8")
         print(json.dumps(row), flush=True)
@@ -567,6 +622,7 @@ def main(args):
         "modelProgress": args.model_progress,
         "modelGenerationIdleMs": args.generation_idle_ms, "resumeOnVerificationFailure": args.resume_on_verification_failure,
         "resumeFallbackOnNewFeedback": args.resume_fallback_on_new_feedback,
+        "resumeEditFirst": args.resume_edit_first,
         "summary": {system: {"verified": sum(row["verified"] for row in trials if row["system"] == system),
                              "attempted": len(cases)} for system in SYSTEMS},
         "trials": trials,
@@ -583,6 +639,8 @@ if __name__ == "__main__":
             attempt = token_hex(12)
             progress_file = Path(progress_root) / attempt
             progress_file.touch(exist_ok=False)
+            if os.environ.get("LOOP_WATCH_RESUME_EDIT_FIRST") == "1":
+                progress_file.with_suffix(".resume-edit").touch(exist_ok=False)
             worker_config = json.loads(os.environ["OPENCODE_CONFIG_CONTENT"])
             settings = worker_config["providers"]["fixture"]["settings"]
             settings["baseURL"] = settings["baseURL"].removesuffix("/v1") + f"/attempt/{attempt}/v1"
@@ -614,6 +672,7 @@ if __name__ == "__main__":
     parser.add_argument("--generation-idle-ms", type=int, help="Loop Watch deadline between output chunks of a started response")
     parser.add_argument("--resume-on-verification-failure", action="store_true", help="Continue the OpenCode session with verifier feedback")
     parser.add_argument("--resume-fallback-on-new-feedback", action="store_true", help="Use the fallback slot for one same-session correction")
+    parser.add_argument("--resume-edit-first", action="store_true", help="Prefer an edit from retained source on the first resumed tool turn")
     parser.add_argument("--stall-after-tool", action="store_true",
                         help="Hold the first model stream requested after a tool result open for up to 75 seconds")
     parser.add_argument("--stall-hang-cases", action="store_true",
@@ -627,6 +686,8 @@ if __name__ == "__main__":
         parser.error("--resume-on-verification-failure requires --resume-session")
     if args.resume_fallback_on_new_feedback and not args.resume_on_verification_failure:
         parser.error("--resume-fallback-on-new-feedback requires --resume-on-verification-failure")
+    if args.resume_edit_first and not (args.resume_session and args.model_progress and args.line_edits):
+        parser.error("--resume-edit-first requires --resume-session, --model-progress and --line-edits")
     if args.ark_model and (args.stall_after_tool or args.stall_hang_cases or not os.environ.get("ARK_API_KEY")):
         parser.error("--ark-model uses ARK_API_KEY and OpenCode's native transport")
     if not args.preflight_only and args.deepseek and not os.environ.get("DEEPSEEK_API_KEY"):
