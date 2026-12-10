@@ -6,6 +6,8 @@ import { codexEvent, opencodeEvent, successfulShellReads } from "./run-events.js
 
 const adapters = { codex: codexEvent, opencode: opencodeEvent }
 const repetitions = 3
+const maxCycleLength = 8
+export const evidencePolicies = ["standard", "conservative"]
 
 function fingerprint(text, test = false) {
   if (typeof text !== "string" || !text.trim()) return
@@ -26,17 +28,38 @@ function testRunner(command) {
   if (/^(?:python(?:3|\.exe)?\s+-m\s+)?pytest(?:\.exe)?(?:\s|$)/i.test(command)) return "pytest"
 }
 
-export function createRunDiagnostics(agent) {
+function pathKey(path) {
+  return /^[a-z]:[\\/]|^\\\\/i.test(path) ? win32.normalize(path).toLowerCase() : posix.normalize(path)
+}
+
+function repeatedCycle(window) {
+  const end = window.length
+  for (let width = 2; width <= maxCycleLength && width * repetitions <= end; width++) {
+    const cycle = window.slice(-width)
+    const start = end - width * repetitions
+    if (!window.slice(start, end - width).every((read, index) => read.path === cycle[index % width].path &&
+        read.digest === cycle[index % width].digest)) continue
+    const files = new Set(cycle.map((read) => read.path)).size
+    if (files >= 2) return files
+  }
+  return 0
+}
+
+export function createRunDiagnostics(agent, policy = "standard") {
   const adapt = agent === "claude" ? createClaudeAdapter() : adapters[agent]
+  const conservative = policy === "conservative"
   const findings = []
   const sinceProgress = { reads: new Map(), failures: new Map(), launches: new Map(), alerted: new Set() }
+  const readWindow = []
   const activity = { events: 0, fileReads: 0, fileChanges: 0, commands: 0, failedTests: 0, launchFailures: 0 }
   let usage
   let status = "unknown"
   let line
+  let session
 
   function reset() {
     for (const item of Object.values(sinceProgress)) item.clear()
+    readWindow.length = 0
   }
 
   function flag(kind, evidence) {
@@ -49,8 +72,24 @@ export function createRunDiagnostics(agent) {
 
   function reads(paths, output) {
     const digest = fingerprint(output)
+    if (conservative) {
+      sinceProgress.failures.clear()
+      sinceProgress.launches.clear()
+      const entries = [...new Set(paths.map(pathKey))]
+      activity.fileReads += entries.length
+      if (!digest) {
+        readWindow.length = 0
+        return
+      }
+      for (const path of entries) {
+        readWindow.push({ path, digest })
+        if (readWindow.length > maxCycleLength * repetitions) readWindow.shift()
+      }
+      const files = repeatedCycle(readWindow)
+      return files >= 2 ? flag("repeated-file-reads", { files, runs: repetitions }) : undefined
+    }
     for (const path of new Set(paths)) {
-      const key = /^[a-z]:[\\/]|^\\\\/i.test(path) ? win32.normalize(path).toLowerCase() : posix.normalize(path)
+      const key = pathKey(path)
       activity.fileReads++
       if (!digest) continue
       const previous = sinceProgress.reads.get(key)
@@ -81,8 +120,15 @@ export function createRunDiagnostics(agent) {
 
     activity.commands++
     const command = typeof event.command === "string" ? event.command.trim() : ""
-    if (!command) return
+    const paths = event.launchFailed ? [] : successfulShellReads(event)
     const key = createHash("sha256").update(command).digest("hex")
+    if (conservative) {
+      if (paths.length) return reads(paths, event.output)
+      readWindow.length = 0
+      if (event.launchFailed || !Number.isInteger(event.exit) || !sinceProgress.failures.has(key)) sinceProgress.failures.clear()
+      if (!event.launchFailed || !sinceProgress.launches.has(key)) sinceProgress.launches.clear()
+    }
+    if (!command) return
     if (event.launchFailed) {
       activity.launchFailures++
       const launches = (sinceProgress.launches.get(key) ?? 0) + 1
@@ -91,7 +137,6 @@ export function createRunDiagnostics(agent) {
       return
     }
     sinceProgress.launches.delete(key)
-    const paths = successfulShellReads(event)
     if (paths.length) return reads(paths, event.output)
 
     const runner = testRunner(command)
@@ -109,6 +154,10 @@ export function createRunDiagnostics(agent) {
   }
 
   function observe(raw, sourceLine) {
+    if (conservative && agent === "opencode" && typeof raw.sessionID === "string") {
+      if (session !== undefined && session !== raw.sessionID) reset()
+      session = raw.sessionID
+    }
     const converted = adapt(raw)
     if (!converted) return []
     const events = Array.isArray(converted) ? converted : [converted]

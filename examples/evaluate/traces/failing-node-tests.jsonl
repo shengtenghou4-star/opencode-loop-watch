@@ -1,0 +1,4 @@
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"shell","state":{"status":"completed","input":{"command":"node --test"},"output":"AssertionError: expected true\n# duration_ms 5","metadata":{"exit":1}}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"shell","state":{"status":"completed","input":{"command":"node --test"},"output":"AssertionError: expected true\n# duration_ms 8","metadata":{"exit":1}}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"shell","state":{"status":"completed","input":{"command":"node --test"},"output":"AssertionError: expected true\n# duration_ms 7","metadata":{"exit":1}}}}
+{"type":"step_finish","sessionID":"fixture","part":{"reason":"stop"}}

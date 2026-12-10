@@ -6,12 +6,14 @@ import { compareRuns, findingTitles, readRunReport } from "./run-compare.js"
 import { benchmark } from "./bench-run.js"
 import { readBenchConfig } from "./bench-config.js"
 import { guard } from "./run-guard.js"
-import { detail, guardOutcome, htmlBenchmark, htmlComparison, htmlGuard, htmlReport, noGuardEvents, textBenchmark, textComparison } from "./run-report.js"
+import { evaluate } from "./run-evaluate.js"
+import { evidencePolicies } from "./run-diagnostics.js"
+import { detail, guardOutcome, htmlBenchmark, htmlComparison, htmlEvaluation, htmlGuard, htmlReport, noGuardEvents, textBenchmark, textComparison, textEvaluation } from "./run-report.js"
 
 const help = `Watch an agent's JSONL output in real time or inspect a saved run.
-Usage: loop-watch --agent <codex|opencode|claude> [--format <text|json|html>] [--fail-on-warning] [file.jsonl]
+Usage: loop-watch --agent <codex|opencode|claude> [--policy <standard|conservative>] [--format <text|json|html>] [--fail-on-warning] [file.jsonl]
 Reads stdin when no file is given. Warnings go to stderr. The report goes to stdout.
-Use loop-watch guard --help to supervise a live run, loop-watch compare --help to compare two runs, or loop-watch bench --help to run a paired benchmark.`
+Use guard --help for live runs, evaluate --help to score detection on labeled traces, compare --help for two runs, or bench --help for paired benchmarks.`
 
 const compareHelp = `Compare two Loop Watch JSON reports or two traces from the same agent.
 Usage: loop-watch compare <baseline> <candidate> [--agent <codex|opencode|claude>] [--format <text|json|html>]
@@ -25,11 +27,14 @@ Usage: loop-watch bench suite.json [--format <text|json|html>] [--fail-on-regres
 Keep raw tool logs locally only when --artifacts is given.
 With --fail-on-regression, exit 2 if a passing baseline becomes a failing candidate, or 1 if any pair is inconclusive.`
 const guardHelp = `Start an agent, inspect its live JSONL events, and report whether it completed or stopped.
-Usage: loop-watch guard --agent <codex|opencode|claude> [--stop-on <finding>] [--timeout-ms <milliseconds>] [--trace <new-file>] [--format <text|json|html>] -- <agent command> [arguments...]
+Usage: loop-watch guard --agent <codex|opencode|claude> [--policy <conservative|standard>] [--stop-on <finding>] [--timeout-ms <milliseconds>] [--trace <new-file>] [--format <text|json|html>] -- <agent command> [arguments...]
 The default policy observes and reports. Repeat --stop-on to stop the process tree on any selected finding:
   ${Object.keys(findingTitles).join(", ")}
+Evidence policy defaults to conservative. Select standard to use the original broader repetition rules.
 Exit 2 on a policy finding, 124 on the time limit, or 130 on cancellation. Otherwise, the agent's exit code is preserved when available.
 Use --trace to save the original JSONL. The file must not exist.`
+const evaluateHelp = `Replay labeled JSONL traces under the standard and conservative policies.
+Usage: loop-watch evaluate manifest.json [--format <text|json|html>]`
 
 function printReport(report) {
   const { activity } = report
@@ -76,12 +81,13 @@ async function compareCommand(args) {
 
 async function main() {
   if (process.argv[2] === "guard") return guardCommand(process.argv.slice(3))
+  if (process.argv[2] === "evaluate") return evaluateCommand(process.argv.slice(3))
   if (process.argv[2] === "compare") return compareCommand(process.argv.slice(3))
   if (process.argv[2] === "bench") return benchCommand(process.argv.slice(3))
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
-      agent: { type: "string" }, format: { type: "string", default: "text" },
+      agent: { type: "string" }, format: { type: "string", default: "text" }, policy: { type: "string", default: "standard" },
       "fail-on-warning": { type: "boolean" }, help: { type: "boolean", short: "h" },
     },
   })
@@ -89,12 +95,13 @@ async function main() {
     console.log(help)
     return 0
   }
-  if (!agents.includes(values.agent) || !formats.includes(values.format) || positionals.length > 1) {
+  if (!agents.includes(values.agent) || !formats.includes(values.format) ||
+      !evidencePolicies.includes(values.policy) || positionals.length > 1) {
     throw new Error(help)
   }
   const report = await inspectRun(values.agent, positionals[0], (finding) => {
     console.error(`Loop Watch · line ${finding.line} · ${detail(finding)}`)
-  })
+  }, values.policy)
   if (values.format === "json") console.log(JSON.stringify(report, null, 2))
   else if (values.format === "html") console.log(htmlReport(report))
   else printReport(report)
@@ -107,6 +114,7 @@ async function guardCommand(args) {
     args: separator === -1 ? args : args.slice(0, separator),
     options: {
       agent: { type: "string" }, "stop-on": { type: "string", multiple: true, default: [] },
+      policy: { type: "string", default: "conservative" },
       "timeout-ms": { type: "string" }, trace: { type: "string" },
       format: { type: "string", default: "text" }, help: { type: "boolean", short: "h" },
     },
@@ -118,7 +126,7 @@ async function guardCommand(args) {
   const timeoutMs = values["timeout-ms"] === undefined ? undefined : Number(values["timeout-ms"])
   const stopOn = [...new Set(values["stop-on"])]
   if (separator === -1 || !args[separator + 1] || !agents.includes(values.agent) || !formats.includes(values.format) ||
-      stopOn.some((kind) => !Object.hasOwn(findingTitles, kind)) ||
+      !evidencePolicies.includes(values.policy) || stopOn.some((kind) => !Object.hasOwn(findingTitles, kind)) ||
       (timeoutMs !== undefined && (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2_147_483_647))) {
     throw new Error(guardHelp)
   }
@@ -128,7 +136,7 @@ async function guardCommand(args) {
   process.on("SIGTERM", cancel)
   try {
     const report = await guard(args.slice(separator + 1), {
-      agent: values.agent, stopOn, timeoutMs, trace: values.trace, signal: controller.signal,
+      agent: values.agent, policy: values.policy, stopOn, timeoutMs, trace: values.trace, signal: controller.signal,
       onFinding(finding, stopped) {
         const action = stopped ? "Stopping agent" : "Warning"
         console.error(`Loop Watch · ${action} · line ${finding.line} · ${detail(finding)}`)
@@ -151,6 +159,23 @@ async function guardCommand(args) {
     process.off("SIGINT", cancel)
     process.off("SIGTERM", cancel)
   }
+}
+
+async function evaluateCommand(args) {
+  const { values, positionals } = parseArgs({
+    args, allowPositionals: true,
+    options: { format: { type: "string", default: "text" }, help: { type: "boolean", short: "h" } },
+  })
+  if (values.help) {
+    console.log(evaluateHelp)
+    return 0
+  }
+  if (positionals.length !== 1 || !formats.includes(values.format)) throw new Error(evaluateHelp)
+  const report = await evaluate(positionals[0])
+  if (values.format === "json") console.log(JSON.stringify(report, null, 2))
+  else if (values.format === "html") console.log(htmlEvaluation(report))
+  else console.log(textEvaluation(report))
+  return 0
 }
 
 async function benchCommand(args) {

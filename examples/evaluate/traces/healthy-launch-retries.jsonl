@@ -1,0 +1,8 @@
+{"type":"turn.started"}
+{"type":"item.completed","item":{"type":"command_execution","command":"python local_script.py","aggregated_output":"","exit_code":null,"status":"failed"}}
+{"type":"item.completed","item":{"type":"command_execution","command":"git status -- file-0.py","aggregated_output":"clean","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"type":"command_execution","command":"python local_script.py","aggregated_output":"","exit_code":null,"status":"failed"}}
+{"type":"item.completed","item":{"type":"command_execution","command":"git status -- file-1.py","aggregated_output":"clean","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"type":"command_execution","command":"python local_script.py","aggregated_output":"","exit_code":null,"status":"failed"}}
+{"type":"item.completed","item":{"type":"command_execution","command":"git status -- file-2.py","aggregated_output":"clean","exit_code":0,"status":"completed"}}
+{"type":"turn.completed"}

@@ -1,0 +1,8 @@
+{"type":"turn.started"}
+{"type":"item.completed","item":{"type":"command_execution","command":"Get-Content -LiteralPath 'alpha.js'","aggregated_output":"alpha.js contents","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"type":"command_execution","command":"Get-Content -LiteralPath 'beta.js'","aggregated_output":"beta.js contents","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"type":"command_execution","command":"Get-Content -LiteralPath 'alpha.js'","aggregated_output":"alpha.js contents","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"type":"command_execution","command":"Get-Content -LiteralPath 'beta.js'","aggregated_output":"beta.js contents","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"type":"command_execution","command":"Get-Content -LiteralPath 'alpha.js'","aggregated_output":"alpha.js contents","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"type":"command_execution","command":"Get-Content -LiteralPath 'beta.js'","aggregated_output":"beta.js contents","exit_code":0,"status":"completed"}}
+{"type":"turn.completed"}

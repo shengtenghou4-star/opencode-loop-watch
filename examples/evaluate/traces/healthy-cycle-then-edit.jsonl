@@ -1,0 +1,8 @@
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"a.js"},"output":"Read file a.js\nfixture content"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"b.js"},"output":"Read file b.js\nfixture content"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"a.js"},"output":"Read file a.js\nfixture content"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"b.js"},"output":"Read file b.js\nfixture content"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"a.js"},"output":"Read file a.js\nfixture content"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"b.js"},"output":"Read file b.js\nfixture content"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"write","state":{"status":"completed","input":{"path":"result.txt"},"output":"Wrote result.txt"}}}
+{"type":"step_finish","sessionID":"fixture","part":{"reason":"stop"}}

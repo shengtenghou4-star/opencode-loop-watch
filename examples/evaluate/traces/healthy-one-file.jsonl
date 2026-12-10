@@ -1,0 +1,11 @@
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"watched.log"},"output":"Read file watched.log\nfixture content"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"watched.log"},"output":"Read file watched.log\nfixture content"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"watched.log"},"output":"Read file watched.log\nfixture content"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"watched.log"},"output":"Read file watched.log\nfixture content"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"watched.log"},"output":"Read file watched.log\nfixture content"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"watched.log"},"output":"Read file watched.log\nfixture content"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"watched.log"},"output":"Read file watched.log\nfixture content"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"watched.log"},"output":"Read file watched.log\nfixture content"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"watched.log"},"output":"Read file watched.log\nfixture content"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"watched.log"},"output":"Read file watched.log\nfixture content"}}}
+{"type":"step_finish","sessionID":"fixture","part":{"reason":"stop"}}

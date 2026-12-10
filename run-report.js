@@ -77,8 +77,37 @@ export function guardOutcome({ execution, trigger, policy }) {
 export function htmlGuard(report) {
   const { diagnostics, execution } = report
   return page("Loop Watch guard report", `
-<header><h1>Loop Watch guard report</h1><p>${agentLabels[report.agent]} · ${escape(guardOutcome(report))} · ${number(execution.durationMs)} ms</p></header>
+<header><h1>Loop Watch guard report</h1><p>${agentLabels[report.agent]} · ${escape(guardOutcome(report))} · ${number(execution.durationMs)} ms</p><p>Evidence policy · ${escape(report.policy.evidence ?? "standard")}</p></header>
 ${diagnostics ? htmlActivity(diagnostics) : `<p class="empty">${noGuardEvents}</p>`}`)
+}
+
+const evaluationMeasures = {
+  loopsCaught: "Loops caught", loopsMissed: "Loops missed", falseStops: "Healthy runs stopped", healthyAllowed: "Healthy runs allowed",
+}
+
+function evaluationOutcome(trigger) {
+  return trigger ? `Stop at line ${trigger.line} · ${findingTitles[trigger.kind]}` : "Allow"
+}
+
+export function textEvaluation({ name, summary, cases }) {
+  return [
+    name, `${cases.length} labeled traces · standard → conservative`,
+    ...Object.entries(evaluationMeasures).map(([key, label]) => `${label} · ${summary.standard[key]} → ${summary.conservative[key]}`),
+    ...cases.map(({ id, expected, policies }) =>
+      `${id} (${expected}) · ${evaluationOutcome(policies.standard.trigger)} → ${evaluationOutcome(policies.conservative.trigger)}`),
+  ].join("\n")
+}
+
+export function htmlEvaluation({ name, summary, cases }) {
+  const totals = Object.entries(evaluationMeasures).map(([key, label]) =>
+    `<tr><th scope="row">${label}</th><td>${summary.standard[key]}</td><td>${summary.conservative[key]}</td></tr>`).join("\n")
+  const rows = cases.map(({ id, agent, origin, expected, policies }) =>
+    `<tr><th scope="row">${escape(id)}<br><small>${agentLabels[agent]} · ${origin}</small></th><td>${expected}</td><td>${escape(evaluationOutcome(policies.standard.trigger))}</td><td>${escape(evaluationOutcome(policies.conservative.trigger))}</td></tr>`).join("\n")
+  return page(name, `
+<header><h1>${escape(name)}</h1><p>${cases.length} labeled traces · replayed without a model API</p></header>
+<section class="comparison"><h2>Results</h2><div class="table-wrap" role="region" aria-label="Evaluation results" tabindex="0"><table><thead><tr><th scope="col">Measure</th><th scope="col">Standard</th><th scope="col">Conservative</th></tr></thead><tbody>${totals}</tbody></table></div></section>
+<section><h2>Individual traces</h2><div class="table-wrap" role="region" aria-label="Labeled traces" tabindex="0"><table><thead><tr><th scope="col">Case</th><th scope="col">Expected</th><th scope="col">Standard</th><th scope="col">Conservative</th></tr></thead><tbody>${rows}</tbody></table></div></section>
+<footer><p>Expected outcomes and stop conditions come from the manifest. Replayed decisions show the first matching event in each trace.</p></footer>`)
 }
 
 function number(value) {

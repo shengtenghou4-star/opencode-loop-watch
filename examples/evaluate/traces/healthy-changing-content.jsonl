@@ -1,0 +1,9 @@
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"a.js"},"output":"Read file a.js\nrevision 0"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"b.js"},"output":"Read file b.js\nrevision 0"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"a.js"},"output":"Read file a.js\nrevision 1"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"b.js"},"output":"Read file b.js\nrevision 1"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"a.js"},"output":"Read file a.js\nrevision 2"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"b.js"},"output":"Read file b.js\nrevision 2"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"a.js"},"output":"Read file a.js\nrevision 3"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"b.js"},"output":"Read file b.js\nrevision 3"}}}
+{"type":"step_finish","sessionID":"fixture","part":{"reason":"stop"}}

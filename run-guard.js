@@ -10,7 +10,7 @@ async function* record(source, file) {
   }
 }
 
-export async function guard(argv, { agent, stopOn, timeoutMs, trace, signal, onFinding }) {
+export async function guard(argv, { agent, policy = "conservative", stopOn, timeoutMs, trace, signal, onFinding }) {
   const file = trace === undefined ? null : await open(trace, "wx", 0o600)
   let diagnostics
   let trigger
@@ -23,12 +23,12 @@ export async function guard(argv, { agent, stopOn, timeoutMs, trace, signal, onF
           const stopped = !trigger && stopOn.includes(finding.kind) && stop()
           if (stopped) trigger = finding
           onFinding?.(finding, stopped)
-        })
+        }, policy)
       },
     })
     return {
       reportType: "loop-watch-guard", version: 1, agent,
-      policy: { stopOn, timeoutMs: timeoutMs ?? null }, execution, trigger: trigger ?? null,
+      policy: { evidence: policy, stopOn, timeoutMs: timeoutMs ?? null }, execution, trigger: trigger ?? null,
       diagnostics: diagnostics?.activity.events ? diagnostics : null,
     }
   } finally {

@@ -1,0 +1,8 @@
+{"type":"system","subtype":"init"}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","id":"call-0","input":{"file_path":"first.txt"}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","id":"call-1","input":{"file_path":"second.txt"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"call-1","is_error":false,"content":""}]},"tool_use_result":{"type":"text","file":{"content":"e6f5b27531912322dea505192d396a7c781d87becd3355869830f99104937e18"}}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"call-0","is_error":false,"content":""}]},"tool_use_result":{"type":"text","file":{"content":"ae1172022f6d407e47933973a4046bcad44fefd2b61609e2cc8a0413f50f3e81"}}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","id":"call-2","input":{"command":"node --test fixture.test.cjs"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"call-2","is_error":false,"content":"84b79f7bfd276aa86c5432620519334221c7ebd9ce8c5c0cdace7643c6030396"}]},"tool_use_result":{}}
+{"type":"result","subtype":"success","is_error":false,"usage":{"input_tokens":300,"cache_creation_input_tokens":90,"cache_read_input_tokens":60,"output_tokens":60,"output_tokens_details":{"thinking_tokens":0},"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":"standard","cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0},"inference_geo":"","iterations":[],"speed":"standard","fallback_credit":null}}

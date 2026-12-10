@@ -18,7 +18,9 @@ loop-watch guard --agent codex --timeout-ms 600000 -- codex exec --json "your ta
 loop-watch guard --agent claude --stop-on repeated-test-failure -- claude -p "your task" --output-format stream-json --verbose
 ```
 
-The default policy reports findings on stderr as they happen. Repeat `--stop-on` to stop the launched process tree on any selected finding. Use `--timeout-ms` to set a wall-clock limit. Changes already made by the agent stay in the workspace. Invoke npm shims on Windows through their underlying executable or `node` entry point.
+By default the guard reports findings on stderr as they happen. Repeat `--stop-on` to stop the launched process tree on any selected finding. Use `--timeout-ms` to set a wall-clock limit. Changes already made by the agent stay in the workspace. Invoke npm shims on Windows through their underlying executable or `node` entry point.
+
+The guard defaults to `--policy conservative`. It requires three consecutive cycles of identical reads across two to eight files, or three consecutive attempts with the same test or launch failure. An intervening tool action can clear that evidence. For the broader repetition rules from v0.7, use `--policy standard`. Pass the same policy when inspecting a trace saved by the guard.
 
 | Exit code | Result |
 | --- | --- |
@@ -28,7 +30,7 @@ The default policy reports findings on stderr as they happen. Repeat `--stop-on`
 
 Other runs preserve the agent's exit code when available. If the agent exits successfully without sending valid events, the guard exits 1. Reports go to stdout in text, JSON, or standalone HTML. In JSON, `execution.status` and `trigger` distinguish an enforced stop from the agent returning the same exit code. Add `--trace run.jsonl` to save the received bytes to a new local file for replay. The trace may include prompts and tool output.
 
-The [guard report](demo/guard.html) comes from OpenCode v2.4.6 on the same repeated-read fixture as [issue #68563](https://github.com/anomalyco/opencode/issues/68563). At 64K context, enabling the guard reduced completed reads from 18 to 9 and local provider requests from 26 to 14 in this run. The 96K control completed and wrote the expected file. The fixture scripts model responses. OpenCode executes the tool calls and compactions.
+The [guard report](demo/guard.html) comes from OpenCode v2.4.6 on the same repeated-read fixture as [issue #68563](https://github.com/anomalyco/opencode/issues/68563). At 64K context, the conservative guard reduced completed reads from 18 to 10 and local provider requests from 26 to 15 in this run. On a second task, the standard policy stopped OpenCode while it was still opening new phase files. The conservative policy let it write the expected result. The fixture scripts model responses. OpenCode executes the tool calls and compactions.
 
 Reproduce the OpenCode runs, check that Claude Code stops on the third identical test failure, or check a clean Codex run with scripted providers.
 
@@ -37,6 +39,26 @@ python tests/smoke_guard.py /path/to/opencode
 python tests/smoke_claude.py /path/to/claude --guard
 python tests/smoke_codex.py /path/to/codex --guard
 ```
+
+## Measure false stops
+
+Run both policies against the same labeled traces, without running an agent or calling a model API.
+
+```sh
+node run-watch.js evaluate examples/evaluate/manifest.json
+node run-watch.js evaluate examples/evaluate/manifest.json --format html > replay.html
+```
+
+The [replay report](demo/replay.html) covers 26 traces across OpenCode, Claude Code, and Codex. Six are redacted recordings of actual CLI executions using scripted providers, and 20 are synthetic edge cases.
+
+| Replay result | Standard | Conservative |
+| --- | ---: | ---: |
+| Loops caught | 12 of 12 | 10 of 12 |
+| Healthy runs stopped | 7 of 14 | 1 of 14 |
+
+The conservative policy missed a nine-file cycle and a repeated test failure interleaved with a lookup. Both policies stopped one trace that went on to make a legitimate edit after three identical read cycles. These counts describe the bundled cases.
+
+To measure your own workflow, copy the [manifest](examples/evaluate/manifest.json) and label each completed trace as `loop` or `healthy`. Set `stopOn` to the findings your live policy would enforce. The report identifies the first matching line under each policy.
 
 ## Run a benchmark
 

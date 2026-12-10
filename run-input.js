@@ -5,16 +5,16 @@ import { createRunDiagnostics } from "./run-diagnostics.js"
 export const agentLabels = { codex: "Codex", opencode: "OpenCode", claude: "Claude Code" }
 export const agents = Object.keys(agentLabels)
 
-export async function inspectRun(agent, path, onFinding) {
+export async function inspectRun(agent, path, onFinding, policy) {
   const input = path ? createReadStream(path, { encoding: "utf8" }) : process.stdin
-  const report = await scanEvents(agent, input, onFinding)
+  const report = await scanEvents(agent, input, onFinding, policy)
   if (!report.activity.events) throw new Error(`No supported ${agent} events found. Check the selected agent and its JSONL output flag.`)
   return report
 }
 
-export async function scanEvents(agent, input, onFinding) {
+export async function scanEvents(agent, input, onFinding, policy) {
   const lines = createInterface({ input, crlfDelay: Infinity })
-  const diagnostics = createRunDiagnostics(agent)
+  const diagnostics = createRunDiagnostics(agent, policy)
   let ignoredLines = 0
   let line = 0
   for await (const value of lines) {

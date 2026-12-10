@@ -1,0 +1,266 @@
+{
+  "version": 1,
+  "name": "Loop Watch guard replay suite",
+  "cases": [
+    {
+      "id": "Compaction rereads (#68563)",
+      "agent": "opencode",
+      "trace": "traces/recorded-opencode-loop.jsonl",
+      "expected": "loop",
+      "origin": "recorded",
+      "stopOn": [
+        "repeated-file-reads"
+      ]
+    },
+    {
+      "id": "OpenCode writes the expected result",
+      "agent": "opencode",
+      "trace": "traces/recorded-opencode-control.jsonl",
+      "expected": "healthy",
+      "origin": "recorded",
+      "stopOn": [
+        "repeated-file-reads"
+      ]
+    },
+    {
+      "id": "OpenCode rereads while opening new phase files",
+      "agent": "opencode",
+      "trace": "traces/recorded-opencode-progress.jsonl",
+      "expected": "healthy",
+      "origin": "recorded",
+      "stopOn": [
+        "repeated-file-reads"
+      ]
+    },
+    {
+      "id": "Claude Code repeats the same failing test",
+      "agent": "claude",
+      "trace": "traces/recorded-claude-loop.jsonl",
+      "expected": "loop",
+      "origin": "recorded",
+      "stopOn": [
+        "repeated-test-failure"
+      ]
+    },
+    {
+      "id": "Claude Code completes with a passing test",
+      "agent": "claude",
+      "trace": "traces/recorded-claude-control.jsonl",
+      "expected": "healthy",
+      "origin": "recorded",
+      "stopOn": [
+        "repeated-test-failure"
+      ]
+    },
+    {
+      "id": "Codex completes a clean turn",
+      "agent": "codex",
+      "trace": "traces/recorded-codex-control.jsonl",
+      "expected": "healthy",
+      "origin": "recorded",
+      "stopOn": [
+        "repeated-launch-failure"
+      ]
+    },
+    {
+      "id": "Exact 2-file read cycle",
+      "agent": "opencode",
+      "trace": "traces/read-cycle-2.jsonl",
+      "expected": "loop",
+      "origin": "synthetic",
+      "stopOn": [
+        "repeated-file-reads"
+      ]
+    },
+    {
+      "id": "Exact 4-file read cycle",
+      "agent": "opencode",
+      "trace": "traces/read-cycle-4.jsonl",
+      "expected": "loop",
+      "origin": "synthetic",
+      "stopOn": [
+        "repeated-file-reads"
+      ]
+    },
+    {
+      "id": "Exact 8-file read cycle",
+      "agent": "opencode",
+      "trace": "traces/read-cycle-8.jsonl",
+      "expected": "loop",
+      "origin": "synthetic",
+      "stopOn": [
+        "repeated-file-reads"
+      ]
+    },
+    {
+      "id": "Exact 9-file read cycle",
+      "agent": "opencode",
+      "trace": "traces/read-cycle-9.jsonl",
+      "expected": "loop",
+      "origin": "synthetic",
+      "stopOn": [
+        "repeated-file-reads"
+      ]
+    },
+    {
+      "id": "Read cycle after unrelated initial exploration",
+      "agent": "opencode",
+      "trace": "traces/read-prefix-noise.jsonl",
+      "expected": "loop",
+      "origin": "synthetic",
+      "stopOn": [
+        "repeated-file-reads"
+      ]
+    },
+    {
+      "id": "Codex repeats PowerShell reads",
+      "agent": "codex",
+      "trace": "traces/codex-shell-cycle.jsonl",
+      "expected": "loop",
+      "origin": "synthetic",
+      "stopOn": [
+        "repeated-file-reads"
+      ]
+    },
+    {
+      "id": "Identical Node failures with different timings",
+      "agent": "opencode",
+      "trace": "traces/failing-node-tests.jsonl",
+      "expected": "loop",
+      "origin": "synthetic",
+      "stopOn": [
+        "repeated-test-failure"
+      ]
+    },
+    {
+      "id": "Codex launch failure retries",
+      "agent": "codex",
+      "trace": "traces/codex-launch-loop.jsonl",
+      "expected": "loop",
+      "origin": "synthetic",
+      "stopOn": [
+        "repeated-launch-failure"
+      ]
+    },
+    {
+      "id": "Claude Code reports the same test error three times",
+      "agent": "claude",
+      "trace": "traces/claude-identical-errors.jsonl",
+      "expected": "loop",
+      "origin": "synthetic",
+      "stopOn": [
+        "repeated-test-failure"
+      ]
+    },
+    {
+      "id": "Repeated checks interleaved with successful validation",
+      "agent": "opencode",
+      "trace": "traces/healthy-read-and-validate.jsonl",
+      "expected": "healthy",
+      "origin": "synthetic",
+      "stopOn": [
+        "repeated-file-reads"
+      ]
+    },
+    {
+      "id": "Previously read files revisited during a wider search",
+      "agent": "opencode",
+      "trace": "traces/healthy-expanded-search.jsonl",
+      "expected": "healthy",
+      "origin": "synthetic",
+      "stopOn": [
+        "repeated-file-reads"
+      ]
+    },
+    {
+      "id": "Independent OpenCode sessions each read two files",
+      "agent": "opencode",
+      "trace": "traces/healthy-interleaved-sessions.jsonl",
+      "expected": "healthy",
+      "origin": "synthetic",
+      "stopOn": [
+        "repeated-file-reads"
+      ]
+    },
+    {
+      "id": "A reread returns material that changed",
+      "agent": "opencode",
+      "trace": "traces/healthy-changing-content.jsonl",
+      "expected": "healthy",
+      "origin": "synthetic",
+      "stopOn": [
+        "repeated-file-reads"
+      ]
+    },
+    {
+      "id": "One file is watched repeatedly",
+      "agent": "opencode",
+      "trace": "traces/healthy-one-file.jsonl",
+      "expected": "healthy",
+      "origin": "synthetic",
+      "stopOn": [
+        "repeated-file-reads"
+      ]
+    },
+    {
+      "id": "Three exact rereads before a legitimate edit",
+      "agent": "opencode",
+      "trace": "traces/healthy-cycle-then-edit.jsonl",
+      "expected": "healthy",
+      "origin": "synthetic",
+      "stopOn": [
+        "repeated-file-reads"
+      ]
+    },
+    {
+      "id": "Test failures separated by new investigation",
+      "agent": "codex",
+      "trace": "traces/healthy-failures-during-diagnosis.jsonl",
+      "expected": "healthy",
+      "origin": "synthetic",
+      "stopOn": [
+        "repeated-test-failure"
+      ]
+    },
+    {
+      "id": "Launch retries separated by other commands",
+      "agent": "codex",
+      "trace": "traces/healthy-launch-retries.jsonl",
+      "expected": "healthy",
+      "origin": "synthetic",
+      "stopOn": [
+        "repeated-launch-failure"
+      ]
+    },
+    {
+      "id": "Repeated test command returns different failures",
+      "agent": "opencode",
+      "trace": "traces/healthy-failure-changes.jsonl",
+      "expected": "healthy",
+      "origin": "synthetic",
+      "stopOn": [
+        "repeated-test-failure"
+      ]
+    },
+    {
+      "id": "A passing rerun clears earlier identical failures",
+      "agent": "opencode",
+      "trace": "traces/healthy-passing-validation.jsonl",
+      "expected": "healthy",
+      "origin": "synthetic",
+      "stopOn": [
+        "repeated-test-failure"
+      ]
+    },
+    {
+      "id": "The same dead-end test and lookup alternate",
+      "agent": "codex",
+      "trace": "traces/interleaved-dead-end.jsonl",
+      "expected": "loop",
+      "origin": "synthetic",
+      "stopOn": [
+        "repeated-test-failure"
+      ]
+    }
+  ]
+}

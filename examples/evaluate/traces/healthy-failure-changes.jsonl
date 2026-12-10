@@ -1,0 +1,4 @@
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"shell","state":{"status":"completed","input":{"command":"node --test"},"output":"Error in component 0","metadata":{"exit":1}}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"shell","state":{"status":"completed","input":{"command":"node --test"},"output":"Error in component 1","metadata":{"exit":1}}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"shell","state":{"status":"completed","input":{"command":"node --test"},"output":"Error in component 2","metadata":{"exit":1}}}}
+{"type":"step_finish","sessionID":"fixture","part":{"reason":"stop"}}

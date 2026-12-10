@@ -1,0 +1,14 @@
+{"type":"step_start","sessionID":"fixture","part":{}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"alpha.txt"},"output":"Read file alpha.txt\n92ddef346483809cf13fbe4b79fe870c198a98beda3a5e48721c185c89a9d641"}}}
+{"type":"step_finish","sessionID":"fixture","part":{"reason":"tool-calls","tokens":{"input":8500,"output":35,"reasoning":0,"cache":{"read":0,"write":0}}}}
+{"type":"step_start","sessionID":"fixture","part":{}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"beta.txt"},"output":"Read file beta.txt\nc9767194d2f593b08e27cc5821e832344bc84c6d9d436f33d825f9eb4a23658e"}}}
+{"type":"step_finish","sessionID":"fixture","part":{"reason":"tool-calls","tokens":{"input":26000,"output":35,"reasoning":0,"cache":{"read":0,"write":0}}}}
+{"type":"step_start","sessionID":"fixture","part":{}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"gamma.txt"},"output":"Read file gamma.txt\na5e87f046bacd434e20053b3022a9e8c4e368707b8b051d940eb0eecae157edb"}}}
+{"type":"step_finish","sessionID":"fixture","part":{"reason":"tool-calls","tokens":{"input":53000,"output":35,"reasoning":0,"cache":{"read":0,"write":0}}}}
+{"type":"step_start","sessionID":"fixture","part":{}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"write","state":{"status":"completed","input":{"path":"result.txt"},"output":"baacc675f1b4cda8659a6c94b800d32a11bfa859815bd097662dc85db5750b95"}}}
+{"type":"step_finish","sessionID":"fixture","part":{"reason":"tool-calls","tokens":{"input":55000,"output":35,"reasoning":0,"cache":{"read":0,"write":0}}}}
+{"type":"step_start","sessionID":"fixture","part":{}}
+{"type":"step_finish","sessionID":"fixture","part":{"reason":"stop","tokens":{"input":56000,"output":35,"reasoning":0,"cache":{"read":0,"write":0}}}}

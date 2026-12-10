@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Loop Watch guard replay suite</title>
+<style>
+:root{color-scheme:dark;--paper:#0d1623;--panel:#172435;--border:#30445a;--ink:#f4f7fb;--muted:#b4c4d7;--signal:#ffd489;--accent:#97e9c0}
+*{box-sizing:border-box}body{font:16px/1.6 system-ui,sans-serif;margin:0;background:var(--paper);color:var(--ink)}
+main{max-width:960px;margin:auto;padding:48px 28px 28px}header{padding-bottom:22px;border-bottom:1px solid var(--border)}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(30px,5vw,48px);line-height:1.16;letter-spacing:-.04em}header p,footer{color:var(--muted)}header p{margin-top:10px}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin:26px 0}
+.metrics div{padding:16px 18px;border:1px solid var(--border);border-radius:10px;background:var(--panel)}.metrics strong,.metrics span{display:block}.metrics strong{font-size:27px;line-height:1.1;color:var(--accent);font-variant-numeric:tabular-nums}.metrics span{margin-top:7px;color:var(--muted)}
+h2{font-size:23px}.timeline{list-style:none;margin:14px 0 0;padding:0;border-top:1px solid var(--border)}
+.timeline li{display:flex;align-items:baseline;gap:18px;padding:15px 0;border-bottom:1px solid var(--border)}.line{color:var(--signal);font:14px ui-monospace,monospace;white-space:nowrap}h3{font-size:17px}.timeline p{color:var(--muted);margin-top:4px}footer{margin-top:24px;font-size:14px}.empty{color:var(--accent);margin-top:12px}
+.comparison{margin-top:24px}.table-wrap{overflow-x:auto;margin:10px 0 24px;border:1px solid var(--border);border-radius:10px}
+table{border-collapse:collapse;width:100%;min-width:520px}thead{background:var(--panel);color:var(--muted)}th,td{text-align:left;padding:8px 14px;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums}tbody tr:last-child>*{border-bottom:none}tbody th{font-weight:500}th:first-child{width:38%}td small{display:block;font-size:13px;color:var(--muted)}.flag,.failed{color:var(--signal)}.passed{color:var(--accent)}
+@media(max-width:500px){main{padding:28px 18px}.timeline li{display:block}.line{display:block;margin-bottom:5px}}
+</style></head>
+<body><main>
+<header><h1>Loop Watch guard replay suite</h1><p>26 labeled traces · replayed without a model API</p></header>
+<section class="comparison"><h2>Results</h2><div class="table-wrap" role="region" aria-label="Evaluation results" tabindex="0"><table><thead><tr><th scope="col">Measure</th><th scope="col">Standard</th><th scope="col">Conservative</th></tr></thead><tbody><tr><th scope="row">Loops caught</th><td>12</td><td>10</td></tr>
+<tr><th scope="row">Loops missed</th><td>0</td><td>2</td></tr>
+<tr><th scope="row">Healthy runs stopped</th><td>7</td><td>1</td></tr>
+<tr><th scope="row">Healthy runs allowed</th><td>7</td><td>13</td></tr></tbody></table></div></section>
+<section><h2>Individual traces</h2><div class="table-wrap" role="region" aria-label="Labeled traces" tabindex="0"><table><thead><tr><th scope="col">Case</th><th scope="col">Expected</th><th scope="col">Standard</th><th scope="col">Conservative</th></tr></thead><tbody><tr><th scope="row">Compaction rereads (#68563)<br><small>OpenCode · recorded</small></th><td>loop</td><td>Stop at line 23 · Repeated file reads</td><td>Stop at line 26 · Repeated file reads</td></tr>
+<tr><th scope="row">OpenCode writes the expected result<br><small>OpenCode · recorded</small></th><td>healthy</td><td>Allow</td><td>Allow</td></tr>
+<tr><th scope="row">OpenCode rereads while opening new phase files<br><small>OpenCode · recorded</small></th><td>healthy</td><td>Stop at line 23 · Repeated file reads</td><td>Allow</td></tr>
+<tr><th scope="row">Claude Code repeats the same failing test<br><small>Claude Code · recorded</small></th><td>loop</td><td>Stop at line 19 · Repeated test failures</td><td>Stop at line 19 · Repeated test failures</td></tr>
+<tr><th scope="row">Claude Code completes with a passing test<br><small>Claude Code · recorded</small></th><td>healthy</td><td>Allow</td><td>Allow</td></tr>
+<tr><th scope="row">Codex completes a clean turn<br><small>Codex · recorded</small></th><td>healthy</td><td>Allow</td><td>Allow</td></tr>
+<tr><th scope="row">Exact 2-file read cycle<br><small>OpenCode · synthetic</small></th><td>loop</td><td>Stop at line 6 · Repeated file reads</td><td>Stop at line 6 · Repeated file reads</td></tr>
+<tr><th scope="row">Exact 4-file read cycle<br><small>OpenCode · synthetic</small></th><td>loop</td><td>Stop at line 10 · Repeated file reads</td><td>Stop at line 12 · Repeated file reads</td></tr>
+<tr><th scope="row">Exact 8-file read cycle<br><small>OpenCode · synthetic</small></th><td>loop</td><td>Stop at line 18 · Repeated file reads</td><td>Stop at line 24 · Repeated file reads</td></tr>
+<tr><th scope="row">Exact 9-file read cycle<br><small>OpenCode · synthetic</small></th><td>loop</td><td>Stop at line 20 · Repeated file reads</td><td>Allow</td></tr>
+<tr><th scope="row">Read cycle after unrelated initial exploration<br><small>OpenCode · synthetic</small></th><td>loop</td><td>Stop at line 10 · Repeated file reads</td><td>Stop at line 11 · Repeated file reads</td></tr>
+<tr><th scope="row">Codex repeats PowerShell reads<br><small>Codex · synthetic</small></th><td>loop</td><td>Stop at line 7 · Repeated file reads</td><td>Stop at line 7 · Repeated file reads</td></tr>
+<tr><th scope="row">Identical Node failures with different timings<br><small>OpenCode · synthetic</small></th><td>loop</td><td>Stop at line 3 · Repeated test failures</td><td>Stop at line 3 · Repeated test failures</td></tr>
+<tr><th scope="row">Codex launch failure retries<br><small>Codex · synthetic</small></th><td>loop</td><td>Stop at line 4 · Repeated launch failures</td><td>Stop at line 4 · Repeated launch failures</td></tr>
+<tr><th scope="row">Claude Code reports the same test error three times<br><small>Claude Code · synthetic</small></th><td>loop</td><td>Stop at line 7 · Repeated test failures</td><td>Stop at line 7 · Repeated test failures</td></tr>
+<tr><th scope="row">Repeated checks interleaved with successful validation<br><small>OpenCode · synthetic</small></th><td>healthy</td><td>Stop at line 8 · Repeated file reads</td><td>Allow</td></tr>
+<tr><th scope="row">Previously read files revisited during a wider search<br><small>OpenCode · synthetic</small></th><td>healthy</td><td>Stop at line 8 · Repeated file reads</td><td>Allow</td></tr>
+<tr><th scope="row">Independent OpenCode sessions each read two files<br><small>OpenCode · synthetic</small></th><td>healthy</td><td>Stop at line 6 · Repeated file reads</td><td>Allow</td></tr>
+<tr><th scope="row">A reread returns material that changed<br><small>OpenCode · synthetic</small></th><td>healthy</td><td>Allow</td><td>Allow</td></tr>
+<tr><th scope="row">One file is watched repeatedly<br><small>OpenCode · synthetic</small></th><td>healthy</td><td>Allow</td><td>Allow</td></tr>
+<tr><th scope="row">Three exact rereads before a legitimate edit<br><small>OpenCode · synthetic</small></th><td>healthy</td><td>Stop at line 6 · Repeated file reads</td><td>Stop at line 6 · Repeated file reads</td></tr>
+<tr><th scope="row">Test failures separated by new investigation<br><small>Codex · synthetic</small></th><td>healthy</td><td>Stop at line 6 · Repeated test failures</td><td>Allow</td></tr>
+<tr><th scope="row">Launch retries separated by other commands<br><small>Codex · synthetic</small></th><td>healthy</td><td>Stop at line 6 · Repeated launch failures</td><td>Allow</td></tr>
+<tr><th scope="row">Repeated test command returns different failures<br><small>OpenCode · synthetic</small></th><td>healthy</td><td>Allow</td><td>Allow</td></tr>
+<tr><th scope="row">A passing rerun clears earlier identical failures<br><small>OpenCode · synthetic</small></th><td>healthy</td><td>Allow</td><td>Allow</td></tr>
+<tr><th scope="row">The same dead-end test and lookup alternate<br><small>Codex · synthetic</small></th><td>loop</td><td>Stop at line 6 · Repeated test failures</td><td>Allow</td></tr></tbody></table></div></section>
+<footer><p>Expected outcomes and stop conditions come from the manifest. Replayed decisions show the first matching event in each trace.</p></footer></main></body></html>

@@ -1,0 +1,13 @@
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"source-0.js"},"output":"Read file source-0.js\nfixture content"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"source-1.js"},"output":"Read file source-1.js\nfixture content"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"source-2.js"},"output":"Read file source-2.js\nfixture content"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"source-3.js"},"output":"Read file source-3.js\nfixture content"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"source-0.js"},"output":"Read file source-0.js\nfixture content"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"source-1.js"},"output":"Read file source-1.js\nfixture content"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"source-2.js"},"output":"Read file source-2.js\nfixture content"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"source-3.js"},"output":"Read file source-3.js\nfixture content"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"source-0.js"},"output":"Read file source-0.js\nfixture content"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"source-1.js"},"output":"Read file source-1.js\nfixture content"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"source-2.js"},"output":"Read file source-2.js\nfixture content"}}}
+{"type":"tool_use","sessionID":"fixture","part":{"tool":"read","state":{"status":"completed","input":{"path":"source-3.js"},"output":"Read file source-3.js\nfixture content"}}}
+{"type":"step_finish","sessionID":"fixture","part":{"reason":"stop"}}

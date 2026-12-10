@@ -1,0 +1,8 @@
+{"type":"turn.started"}
+{"type":"item.completed","item":{"type":"command_execution","command":"pytest -q","aggregated_output":"AssertionError","exit_code":1,"status":"completed"}}
+{"type":"item.completed","item":{"type":"command_execution","command":"git diff -- file-0.py","aggregated_output":"revision 0","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"type":"command_execution","command":"pytest -q","aggregated_output":"AssertionError","exit_code":1,"status":"completed"}}
+{"type":"item.completed","item":{"type":"command_execution","command":"git diff -- file-1.py","aggregated_output":"revision 1","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"type":"command_execution","command":"pytest -q","aggregated_output":"AssertionError","exit_code":1,"status":"completed"}}
+{"type":"item.completed","item":{"type":"command_execution","command":"git diff -- file-2.py","aggregated_output":"revision 2","exit_code":0,"status":"completed"}}
+{"type":"turn.completed"}
