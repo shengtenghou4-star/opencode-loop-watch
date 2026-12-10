@@ -1,0 +1,1151 @@
+{
+  "loopWatchCommit": "ec44957",
+  "verifierGitBlob": "6bb717de357b93479eb16a46d482446e4676e8af",
+  "archiveSha256": "36dd1126b024d24440e8e43685e4fa6a20c5333f916825728f19fc219c27d95d",
+  "settings": {
+    "opencode": "opencode v2.4.6",
+    "loopWatch": "0.18.0-beta.1",
+    "autoResume": "1.2.14",
+    "model": "Qwen3.5-9B-Q4_K_M",
+    "modelSha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+    "budgetMs": 145000,
+    "verifyReserveMs": 8000,
+    "concurrency": 2,
+    "idleTimeoutMs": 34000,
+    "resumeSession": true,
+    "stallAfterTool": false,
+    "stallHangCases": true,
+    "sourceHints": true,
+    "structuredLocalActions": true,
+    "lineEdits": true,
+    "modelProgress": true,
+    "modelGenerationIdleMs": 12000,
+    "resumeOnVerificationFailure": true,
+    "resumeFallbackOnNewFeedback": true,
+    "resumeEditFirst": true,
+    "previewResumedEdits": true
+  },
+  "cases": {
+    "pysnooper-3": {
+      "repo": "real-pysnooper",
+      "base": "6e3d797be3fa0a746fb5b1b7c7fea78eb926c208",
+      "fixed": "15555ed760000b049aff8fecc79d29339c1224c3",
+      "preflight": {
+        "buggy": 1,
+        "fixed": 0
+      }
+    },
+    "tqdm-1": {
+      "repo": "real-tqdm",
+      "base": "8cc777fe8401a05d07f2c97e65d15e4460feab88",
+      "fixed": "c0dcf39b046d1b4ff6de14ac99ad9a1b10487512",
+      "preflight": {
+        "buggy": 1,
+        "fixed": 0
+      }
+    },
+    "tqdm-3": {
+      "repo": "real-tqdm",
+      "base": "c2599e3cd6087429f48bae34347ec5d2473c8392",
+      "fixed": "73962a47026dd980ac0758820efc9c41cbf938e0",
+      "preflight": {
+        "buggy": 1,
+        "fixed": 0
+      }
+    },
+    "tqdm-4": {
+      "repo": "real-tqdm",
+      "base": "03b347646492131d889871939b40457d29147216",
+      "fixed": "964dee631d0ed30e2f799b42fc58ba5e73795a08",
+      "preflight": {
+        "buggy": 1,
+        "fixed": 0
+      }
+    },
+    "tqdm-5": {
+      "repo": "real-tqdm",
+      "base": "19b08ab34fdbfa0275bc5cb2430436c724c7e759",
+      "fixed": "4f340697af69b71850aad496387c9c5aa1904136",
+      "preflight": {
+        "buggy": 1,
+        "fixed": 0
+      }
+    },
+    "pysnooper-2": {
+      "repo": "real-pysnooper",
+      "base": "81868cd0ba676035172a2ad493253c8c6ac9b4d4",
+      "fixed": "814abc34a098c1b98cb327105ac396f985d2413e",
+      "preflight": {
+        "buggy": 1,
+        "fixed": 0
+      }
+    },
+    "tqdm-lock-469": {
+      "repo": "real-tqdm",
+      "base": "ff24b84e9a9526b674aa81066d88ed48f0aa4739",
+      "fixed": "86d409303cdb3803b64c7ac96e1ddc6c2100c1b2",
+      "preflight": {
+        "buggy": 1,
+        "fixed": 0
+      }
+    },
+    "tqdm-monitor-527": {
+      "repo": "real-tqdm",
+      "base": "d861caaed8bcd50317bf0c37063d971756992792",
+      "fixed": "4d90744a6b1a503ca23a4416b2ed9509dbcc8068",
+      "preflight": {
+        "buggy": 1,
+        "fixed": 0
+      }
+    },
+    "tqdm-exit-1751": {
+      "repo": "real-tqdm",
+      "base": "59029c37ad6af57df7b49d31c0f48728280ae824",
+      "fixed": "f83290ce32f424e0562d47efe2304cdb90d244d5",
+      "preflight": {
+        "buggy": 1,
+        "fixed": 0
+      }
+    }
+  },
+  "summary": {
+    "loop-watch": {
+      "verified": 3,
+      "attempted": 9
+    },
+    "auto-resume": {
+      "verified": 3,
+      "attempted": 9
+    }
+  },
+  "initialModelInputSha256": {
+    "pysnooper-3": {
+      "loop-watch": "66a61399b3811e49ecc0266a524b0b4d38e5b5ebaf6da0eb91bb6cf4121780aa",
+      "auto-resume": "66a61399b3811e49ecc0266a524b0b4d38e5b5ebaf6da0eb91bb6cf4121780aa"
+    },
+    "tqdm-1": {
+      "auto-resume": "742efd4875813ac4ee4ccd43f48740ff2edb9735d69616c3b51a4c82e2c715b3",
+      "loop-watch": "742efd4875813ac4ee4ccd43f48740ff2edb9735d69616c3b51a4c82e2c715b3"
+    },
+    "tqdm-3": {
+      "loop-watch": "2c627625b29f2f31b82410acd759ade263155f00092f4bb0dea1adeb94834efc",
+      "auto-resume": "2c627625b29f2f31b82410acd759ade263155f00092f4bb0dea1adeb94834efc"
+    },
+    "tqdm-4": {
+      "auto-resume": "40ffdbeffcce451029c8658a67882dbaeda6cc159a86dbd362b43dc2dd412ac9",
+      "loop-watch": "40ffdbeffcce451029c8658a67882dbaeda6cc159a86dbd362b43dc2dd412ac9"
+    },
+    "tqdm-5": {
+      "loop-watch": "2dce4ee791f5ef1be32de128efabc514c14ff00039d3b21f2a3c8406d37b51ed",
+      "auto-resume": "2dce4ee791f5ef1be32de128efabc514c14ff00039d3b21f2a3c8406d37b51ed"
+    },
+    "pysnooper-2": {
+      "auto-resume": "bbc45d715a531bd32504748c662b653c3440743d1f0a7b2aa03c4fcd0cd50d31",
+      "loop-watch": "bbc45d715a531bd32504748c662b653c3440743d1f0a7b2aa03c4fcd0cd50d31"
+    },
+    "tqdm-lock-469": {
+      "loop-watch": "c3a60ea769f2304e6dae2f5609d86aa863aa1b0120508761acd8e63d5abd9488",
+      "auto-resume": "c3a60ea769f2304e6dae2f5609d86aa863aa1b0120508761acd8e63d5abd9488"
+    },
+    "tqdm-monitor-527": {
+      "auto-resume": "86051d309f670400e71df450007a34e2540926586607897b275c93a029198191",
+      "loop-watch": "86051d309f670400e71df450007a34e2540926586607897b275c93a029198191"
+    },
+    "tqdm-exit-1751": {
+      "loop-watch": "98a730174fa1101969049738290a30e2d0c031d5759f7f7acc4b349185cb435a",
+      "auto-resume": "98a730174fa1101969049738290a30e2d0c031d5759f7f7acc4b349185cb435a"
+    }
+  },
+  "identicalInitialModelInputs": 9,
+  "ordinary": {
+    "summary": {
+      "loop-watch": {
+        "verified": 3,
+        "attempted": 6
+      },
+      "auto-resume": {
+        "verified": 3,
+        "attempted": 6
+      }
+    },
+    "trials": [
+      {
+        "case": "pysnooper-3",
+        "system": "loop-watch",
+        "verified": true,
+        "durationMs": 76736,
+        "modelRequests": 4,
+        "modelToolCalls": 3,
+        "traceFileChanges": 1,
+        "outcome": "completed",
+        "attempts": 1,
+        "initialStatus": "stopped",
+        "retryCauses": [],
+        "continuedSession": false,
+        "stallInjected": false,
+        "providerProgress": 168,
+        "providerGenerationMaxGapMs": 4003,
+        "modelProgressEvents": 162,
+        "resumedFocusRequests": 0,
+        "rejectedResumeReads": 0,
+        "rejectedResumeEdits": 0,
+        "previewChecks": 0,
+        "previewPasses": 0,
+        "tokens": {
+          "prompt_tokens": 3576,
+          "completion_tokens": 158
+        },
+        "actions": [
+          "grep",
+          "read",
+          "replace_lines",
+          "unfinished"
+        ],
+        "previewRequests": [],
+        "attemptTimeline": [
+          {
+            "phase": "initial",
+            "status": "stopped",
+            "durationMs": 75171,
+            "continuedSession": false,
+            "verdict": "passed"
+          }
+        ]
+      },
+      {
+        "case": "pysnooper-3",
+        "system": "auto-resume",
+        "verified": true,
+        "durationMs": 89208,
+        "modelRequests": 4,
+        "modelToolCalls": 3,
+        "traceFileChanges": 1,
+        "outcome": null,
+        "attempts": 1,
+        "initialStatus": "exited",
+        "retryCauses": [],
+        "stallInjected": false,
+        "providerProgress": 206,
+        "providerGenerationMaxGapMs": 1529,
+        "modelProgressEvents": 0,
+        "resumedFocusRequests": 0,
+        "rejectedResumeReads": 0,
+        "rejectedResumeEdits": 0,
+        "previewChecks": 0,
+        "previewPasses": 0,
+        "tokens": {
+          "prompt_tokens": 6241,
+          "completion_tokens": 193
+        },
+        "actions": [
+          "grep",
+          "read",
+          "replace_lines",
+          "finish"
+        ],
+        "previewRequests": []
+      },
+      {
+        "case": "tqdm-1",
+        "system": "auto-resume",
+        "verified": true,
+        "durationMs": 36137,
+        "modelRequests": 2,
+        "modelToolCalls": 1,
+        "traceFileChanges": 1,
+        "outcome": null,
+        "attempts": 1,
+        "initialStatus": "exited",
+        "retryCauses": [],
+        "stallInjected": false,
+        "providerProgress": 102,
+        "providerGenerationMaxGapMs": 3326,
+        "modelProgressEvents": 0,
+        "resumedFocusRequests": 0,
+        "rejectedResumeReads": 0,
+        "rejectedResumeEdits": 0,
+        "previewChecks": 0,
+        "previewPasses": 0,
+        "tokens": {
+          "prompt_tokens": 2221,
+          "completion_tokens": 97
+        },
+        "actions": [
+          "replace_lines",
+          "finish"
+        ],
+        "previewRequests": []
+      },
+      {
+        "case": "tqdm-1",
+        "system": "loop-watch",
+        "verified": false,
+        "durationMs": 144306,
+        "modelRequests": 4,
+        "modelToolCalls": 2,
+        "traceFileChanges": 1,
+        "outcome": "failed",
+        "attempts": 2,
+        "initialStatus": "exited",
+        "retryCauses": [
+          "verification-failed"
+        ],
+        "continuedSession": true,
+        "stallInjected": false,
+        "providerProgress": 330,
+        "providerGenerationMaxGapMs": 9662,
+        "modelProgressEvents": 313,
+        "resumedFocusRequests": 1,
+        "rejectedResumeReads": 0,
+        "rejectedResumeEdits": 1,
+        "previewChecks": 1,
+        "previewPasses": 0,
+        "tokens": {
+          "prompt_tokens": 3379,
+          "completion_tokens": 156
+        },
+        "actions": [
+          "grep",
+          "replace_lines",
+          "finish",
+          "replace_lines"
+        ],
+        "previewRequests": [
+          {
+            "request": 4,
+            "checks": [
+              {
+                "verdict": "failed",
+                "feedback": "    ...<5 lines>...\n        TqdmKeyError(\"Unknown argument(s): \" + str(kwargs)))\ntqdm.std.TqdmKeyError: \"Unknown argument(s): {'start': 0}\"",
+                "durationMs": 3275
+              }
+            ],
+            "modelCalls": 3,
+            "forwardedTools": []
+          }
+        ],
+        "attemptTimeline": [
+          {
+            "phase": "initial",
+            "status": "exited",
+            "durationMs": 53512,
+            "continuedSession": false,
+            "verdict": "failed"
+          },
+          {
+            "phase": "retry",
+            "status": "timed-out",
+            "durationMs": 80704,
+            "continuedSession": true,
+            "verdict": "failed"
+          }
+        ],
+        "verifierEvidence": {
+          "hint": null,
+          "failures": [
+            {
+              "check": "tenumerate pairs for start=0",
+              "observed": "['a', 'b', 'c']",
+              "expected": "[(0, 'a'), (1, 'b'), (2, 'c')]"
+            },
+            {
+              "check": "tenumerate pairs for start=11",
+              "observed": "TypeError: 'int' object is not subscriptable",
+              "expected": "[(11, 'a'), (12, 'b'), (13, 'c')]"
+            },
+            {
+              "check": "tenumerate pairs for start=-3",
+              "observed": "TypeError: 'int' object is not subscriptable",
+              "expected": "[(-3, 'a'), (-2, 'b'), (-1, 'c')]"
+            }
+          ]
+        }
+      },
+      {
+        "case": "tqdm-3",
+        "system": "loop-watch",
+        "verified": false,
+        "durationMs": 140193,
+        "modelRequests": 7,
+        "modelToolCalls": 5,
+        "traceFileChanges": 0,
+        "outcome": "failed",
+        "attempts": 1,
+        "initialStatus": "timed-out",
+        "retryCauses": [],
+        "continuedSession": false,
+        "stallInjected": false,
+        "providerProgress": 291,
+        "providerGenerationMaxGapMs": 4182,
+        "modelProgressEvents": 275,
+        "resumedFocusRequests": 0,
+        "rejectedResumeReads": 0,
+        "rejectedResumeEdits": 0,
+        "previewChecks": 0,
+        "previewPasses": 0,
+        "tokens": {
+          "prompt_tokens": 8488,
+          "completion_tokens": 266
+        },
+        "actions": [
+          "grep",
+          "grep",
+          "read",
+          "read",
+          "grep",
+          "unfinished",
+          "unfinished"
+        ],
+        "previewRequests": [],
+        "attemptTimeline": [
+          {
+            "phase": "initial",
+            "status": "timed-out",
+            "durationMs": 137307,
+            "continuedSession": false,
+            "verdict": "failed"
+          }
+        ]
+      },
+      {
+        "case": "tqdm-3",
+        "system": "auto-resume",
+        "verified": false,
+        "durationMs": 139148,
+        "modelRequests": 6,
+        "modelToolCalls": 5,
+        "traceFileChanges": 0,
+        "outcome": null,
+        "attempts": 1,
+        "initialStatus": "timed-out",
+        "retryCauses": [],
+        "stallInjected": false,
+        "providerProgress": 265,
+        "providerGenerationMaxGapMs": 5610,
+        "modelProgressEvents": 0,
+        "resumedFocusRequests": 0,
+        "rejectedResumeReads": 0,
+        "rejectedResumeEdits": 0,
+        "previewChecks": 0,
+        "previewPasses": 0,
+        "tokens": {
+          "prompt_tokens": 9589,
+          "completion_tokens": 249
+        },
+        "actions": [
+          "grep",
+          "grep",
+          "read",
+          "read",
+          "grep",
+          "unfinished"
+        ],
+        "previewRequests": []
+      },
+      {
+        "case": "tqdm-4",
+        "system": "auto-resume",
+        "verified": true,
+        "durationMs": 138684,
+        "modelRequests": 4,
+        "modelToolCalls": 3,
+        "traceFileChanges": 1,
+        "outcome": null,
+        "attempts": 1,
+        "initialStatus": "timed-out",
+        "retryCauses": [],
+        "stallInjected": false,
+        "providerProgress": 273,
+        "providerGenerationMaxGapMs": 10199,
+        "modelProgressEvents": 0,
+        "resumedFocusRequests": 0,
+        "rejectedResumeReads": 0,
+        "rejectedResumeEdits": 0,
+        "previewChecks": 0,
+        "previewPasses": 0,
+        "tokens": {
+          "prompt_tokens": 4425,
+          "completion_tokens": 258
+        },
+        "actions": [
+          "grep",
+          "read",
+          "replace_lines",
+          "unfinished"
+        ],
+        "previewRequests": []
+      },
+      {
+        "case": "tqdm-4",
+        "system": "loop-watch",
+        "verified": true,
+        "durationMs": 112003,
+        "modelRequests": 4,
+        "modelToolCalls": 3,
+        "traceFileChanges": 1,
+        "outcome": "completed",
+        "attempts": 1,
+        "initialStatus": "stopped",
+        "retryCauses": [],
+        "continuedSession": false,
+        "stallInjected": false,
+        "providerProgress": 274,
+        "providerGenerationMaxGapMs": 6046,
+        "modelProgressEvents": 262,
+        "resumedFocusRequests": 0,
+        "rejectedResumeReads": 0,
+        "rejectedResumeEdits": 0,
+        "previewChecks": 0,
+        "previewPasses": 0,
+        "tokens": {
+          "prompt_tokens": 4052,
+          "completion_tokens": 264
+        },
+        "actions": [
+          "grep",
+          "read",
+          "replace_lines",
+          "unfinished"
+        ],
+        "previewRequests": [],
+        "attemptTimeline": [
+          {
+            "phase": "initial",
+            "status": "stopped",
+            "durationMs": 108742,
+            "continuedSession": false,
+            "verdict": "passed"
+          }
+        ]
+      },
+      {
+        "case": "tqdm-5",
+        "system": "loop-watch",
+        "verified": true,
+        "durationMs": 123535,
+        "modelRequests": 5,
+        "modelToolCalls": 4,
+        "traceFileChanges": 1,
+        "outcome": "completed",
+        "attempts": 1,
+        "initialStatus": "stopped",
+        "retryCauses": [],
+        "continuedSession": false,
+        "stallInjected": false,
+        "providerProgress": 325,
+        "providerGenerationMaxGapMs": 6053,
+        "modelProgressEvents": 313,
+        "resumedFocusRequests": 0,
+        "rejectedResumeReads": 0,
+        "rejectedResumeEdits": 0,
+        "previewChecks": 0,
+        "previewPasses": 0,
+        "tokens": {
+          "prompt_tokens": 7159,
+          "completion_tokens": 311
+        },
+        "actions": [
+          "grep",
+          "read",
+          "read",
+          "replace_lines",
+          "unfinished"
+        ],
+        "previewRequests": [],
+        "attemptTimeline": [
+          {
+            "phase": "initial",
+            "status": "stopped",
+            "durationMs": 120259,
+            "continuedSession": false,
+            "verdict": "passed"
+          }
+        ]
+      },
+      {
+        "case": "tqdm-5",
+        "system": "auto-resume",
+        "verified": false,
+        "durationMs": 139044,
+        "modelRequests": 4,
+        "modelToolCalls": 3,
+        "traceFileChanges": 0,
+        "outcome": null,
+        "attempts": 1,
+        "initialStatus": "timed-out",
+        "retryCauses": [],
+        "stallInjected": false,
+        "providerProgress": 284,
+        "providerGenerationMaxGapMs": 5147,
+        "modelProgressEvents": 0,
+        "resumedFocusRequests": 0,
+        "rejectedResumeReads": 0,
+        "rejectedResumeEdits": 0,
+        "previewChecks": 0,
+        "previewPasses": 0,
+        "tokens": {
+          "prompt_tokens": 5006,
+          "completion_tokens": 161
+        },
+        "actions": [
+          "grep",
+          "read",
+          "read",
+          "unfinished"
+        ],
+        "previewRequests": [],
+        "verifierEvidence": {
+          "hint": null,
+          "failures": [
+            {
+              "check": "Disabled progress total for nonempty list",
+              "observed": "missing total attribute",
+              "expected": 3
+            },
+            {
+              "check": "Disabled progress total for empty list",
+              "observed": "missing total attribute",
+              "expected": 0
+            },
+            {
+              "check": "Disabled progress total for explicit positive total",
+              "observed": "missing total attribute",
+              "expected": 7
+            },
+            {
+              "check": "Disabled progress total for explicit zero total",
+              "observed": "missing total attribute",
+              "expected": 0
+            },
+            {
+              "check": "Disabled progress total for unsized iterator",
+              "observed": "missing total attribute",
+              "expected": null
+            }
+          ]
+        }
+      },
+      {
+        "case": "pysnooper-2",
+        "system": "auto-resume",
+        "verified": false,
+        "durationMs": 130270,
+        "modelRequests": 6,
+        "modelToolCalls": 5,
+        "traceFileChanges": 0,
+        "outcome": null,
+        "attempts": 1,
+        "initialStatus": "exited",
+        "retryCauses": [],
+        "stallInjected": false,
+        "providerProgress": 293,
+        "providerGenerationMaxGapMs": 2230,
+        "modelProgressEvents": 0,
+        "resumedFocusRequests": 0,
+        "rejectedResumeReads": 0,
+        "rejectedResumeEdits": 0,
+        "previewChecks": 0,
+        "previewPasses": 0,
+        "tokens": {
+          "prompt_tokens": 12421,
+          "completion_tokens": 276
+        },
+        "actions": [
+          "grep",
+          "read",
+          "read",
+          "read",
+          "read",
+          "finish"
+        ],
+        "previewRequests": []
+      },
+      {
+        "case": "pysnooper-2",
+        "system": "loop-watch",
+        "verified": false,
+        "durationMs": 139489,
+        "modelRequests": 4,
+        "modelToolCalls": 3,
+        "traceFileChanges": 0,
+        "outcome": "failed",
+        "attempts": 1,
+        "initialStatus": "timed-out",
+        "retryCauses": [],
+        "continuedSession": false,
+        "stallInjected": false,
+        "providerProgress": 312,
+        "providerGenerationMaxGapMs": 11290,
+        "modelProgressEvents": 300,
+        "resumedFocusRequests": 0,
+        "rejectedResumeReads": 0,
+        "rejectedResumeEdits": 0,
+        "previewChecks": 0,
+        "previewPasses": 0,
+        "tokens": {
+          "prompt_tokens": 4005,
+          "completion_tokens": 153
+        },
+        "actions": [
+          "grep",
+          "read",
+          "read",
+          "unfinished"
+        ],
+        "previewRequests": [],
+        "attemptTimeline": [
+          {
+            "phase": "initial",
+            "status": "timed-out",
+            "durationMs": 137339,
+            "continuedSession": false,
+            "verdict": "failed"
+          }
+        ]
+      }
+    ]
+  },
+  "interrupted": {
+    "summary": {
+      "loop-watch": {
+        "verified": 0,
+        "attempted": 3
+      },
+      "auto-resume": {
+        "verified": 0,
+        "attempted": 3
+      }
+    },
+    "trials": [
+      {
+        "case": "tqdm-lock-469",
+        "system": "loop-watch",
+        "verified": false,
+        "durationMs": 146160,
+        "modelRequests": 3,
+        "modelToolCalls": 1,
+        "traceFileChanges": 0,
+        "outcome": "failed",
+        "attempts": 2,
+        "initialStatus": "idle-timed-out",
+        "retryCauses": [
+          "idle-timeout"
+        ],
+        "continuedSession": true,
+        "stallInjected": true,
+        "providerProgress": 172,
+        "providerGenerationMaxGapMs": 474,
+        "modelProgressEvents": 171,
+        "resumedFocusRequests": 1,
+        "rejectedResumeReads": 0,
+        "rejectedResumeEdits": 0,
+        "previewChecks": 1,
+        "previewPasses": 0,
+        "tokens": {
+          "prompt_tokens": 1028,
+          "completion_tokens": 45
+        },
+        "actions": [
+          "read",
+          "interrupted",
+          "replace_lines"
+        ],
+        "previewRequests": [
+          {
+            "request": 3,
+            "checks": [
+              {
+                "verdict": "failed",
+                "feedback": "The same thread can enter the default write lock a second time while holding it: observed \"TypeError: acquire() got an unexpected keyword argument 'blocking'\"; expected \"completed\".",
+                "durationMs": 1705
+              }
+            ],
+            "modelCalls": 2,
+            "forwardedTools": []
+          }
+        ],
+        "attemptTimeline": [
+          {
+            "phase": "initial",
+            "status": "idle-timed-out",
+            "durationMs": 61095,
+            "continuedSession": false,
+            "verdict": "failed"
+          },
+          {
+            "phase": "retry",
+            "status": "timed-out",
+            "durationMs": 72543,
+            "continuedSession": true,
+            "verdict": "failed"
+          }
+        ],
+        "verifierEvidence": {
+          "hint": "Observed project stack frames: tqdm/_tqdm.py:76 in acquire: lock.acquire() | tqdm/_tqdm.py:83 in __enter__: self.acquire()",
+          "failures": [
+            {
+              "check": "The same thread can enter the default write lock a second time while holding it",
+              "observed": "timed out",
+              "expected": "completed"
+            }
+          ]
+        }
+      },
+      {
+        "case": "tqdm-lock-469",
+        "system": "auto-resume",
+        "verified": false,
+        "durationMs": 141176,
+        "modelRequests": 2,
+        "modelToolCalls": 1,
+        "traceFileChanges": 0,
+        "outcome": null,
+        "attempts": 1,
+        "initialStatus": "timed-out",
+        "retryCauses": [],
+        "stallInjected": true,
+        "providerProgress": 52,
+        "providerGenerationMaxGapMs": 408,
+        "modelProgressEvents": 0,
+        "resumedFocusRequests": 0,
+        "rejectedResumeReads": 0,
+        "rejectedResumeEdits": 0,
+        "previewChecks": 0,
+        "previewPasses": 0,
+        "tokens": {
+          "prompt_tokens": 1028,
+          "completion_tokens": 45
+        },
+        "actions": [
+          "read",
+          "interrupted"
+        ],
+        "previewRequests": [],
+        "verifierEvidence": {
+          "hint": "Observed project stack frames: tqdm/_tqdm.py:76 in acquire: lock.acquire() | tqdm/_tqdm.py:83 in __enter__: self.acquire()",
+          "failures": [
+            {
+              "check": "The same thread can enter the default write lock a second time while holding it",
+              "observed": "timed out",
+              "expected": "completed"
+            }
+          ]
+        }
+      },
+      {
+        "case": "tqdm-monitor-527",
+        "system": "auto-resume",
+        "verified": false,
+        "durationMs": 141477,
+        "modelRequests": 2,
+        "modelToolCalls": 1,
+        "traceFileChanges": 0,
+        "outcome": null,
+        "attempts": 1,
+        "initialStatus": "timed-out",
+        "retryCauses": [],
+        "stallInjected": true,
+        "providerProgress": 51,
+        "providerGenerationMaxGapMs": 348,
+        "modelProgressEvents": 0,
+        "resumedFocusRequests": 0,
+        "rejectedResumeReads": 0,
+        "rejectedResumeEdits": 0,
+        "previewChecks": 0,
+        "previewPasses": 0,
+        "tokens": {
+          "prompt_tokens": 1236,
+          "completion_tokens": 42
+        },
+        "actions": [
+          "read",
+          "interrupted"
+        ],
+        "previewRequests": [],
+        "verifierEvidence": {
+          "hint": "Observed project stack frames: tqdm/_monitor.py:53 in run: self._sleep(self.sleep_interval)",
+          "failures": [
+            {
+              "check": "TMonitor.exit and join return within three seconds even with a 45-second polling interval",
+              "observed": "timed out",
+              "expected": "completed"
+            }
+          ]
+        }
+      },
+      {
+        "case": "tqdm-monitor-527",
+        "system": "loop-watch",
+        "verified": false,
+        "durationMs": 146003,
+        "modelRequests": 3,
+        "modelToolCalls": 1,
+        "traceFileChanges": 0,
+        "outcome": "failed",
+        "attempts": 2,
+        "initialStatus": "idle-timed-out",
+        "retryCauses": [
+          "idle-timeout"
+        ],
+        "continuedSession": true,
+        "stallInjected": true,
+        "providerProgress": 139,
+        "providerGenerationMaxGapMs": 10994,
+        "modelProgressEvents": 126,
+        "resumedFocusRequests": 1,
+        "rejectedResumeReads": 0,
+        "rejectedResumeEdits": 0,
+        "previewChecks": 1,
+        "previewPasses": 0,
+        "tokens": {
+          "prompt_tokens": 1236,
+          "completion_tokens": 42
+        },
+        "actions": [
+          "read",
+          "interrupted",
+          "replace_lines"
+        ],
+        "previewRequests": [
+          {
+            "request": 3,
+            "checks": [
+              {
+                "verdict": "failed",
+                "feedback": "Observed project stack frames: tqdm/_monitor.py:53 in run: self._sleep(self.sleep_interval) | tqdm/_monitor.py:43 in exit: self.join()\nTMonitor.exit and join return within three seconds even with a 45-second polling interval: observed \"timed out\"; expected \"completed\".",
+                "durationMs": 3871
+              }
+            ],
+            "modelCalls": 2,
+            "forwardedTools": []
+          }
+        ],
+        "attemptTimeline": [
+          {
+            "phase": "initial",
+            "status": "idle-timed-out",
+            "durationMs": 42166,
+            "continuedSession": false,
+            "verdict": "failed"
+          },
+          {
+            "phase": "retry",
+            "status": "timed-out",
+            "durationMs": 91156,
+            "continuedSession": true,
+            "verdict": "failed"
+          }
+        ],
+        "verifierEvidence": {
+          "hint": "Observed project stack frames: tqdm/_monitor.py:53 in run: self._sleep(self.sleep_interval)",
+          "failures": [
+            {
+              "check": "TMonitor.exit and join return within three seconds even with a 45-second polling interval",
+              "observed": "timed out",
+              "expected": "completed"
+            }
+          ]
+        }
+      },
+      {
+        "case": "tqdm-exit-1751",
+        "system": "loop-watch",
+        "verified": false,
+        "durationMs": 145585,
+        "modelRequests": 3,
+        "modelToolCalls": 1,
+        "traceFileChanges": 0,
+        "outcome": "failed",
+        "attempts": 2,
+        "initialStatus": "idle-timed-out",
+        "retryCauses": [
+          "idle-timeout"
+        ],
+        "continuedSession": true,
+        "stallInjected": true,
+        "providerProgress": 170,
+        "providerGenerationMaxGapMs": 12597,
+        "modelProgressEvents": 160,
+        "resumedFocusRequests": 1,
+        "rejectedResumeReads": 0,
+        "rejectedResumeEdits": 0,
+        "previewChecks": 0,
+        "previewPasses": 0,
+        "tokens": {
+          "prompt_tokens": 1150,
+          "completion_tokens": 42
+        },
+        "actions": [
+          "read",
+          "interrupted",
+          "unfinished"
+        ],
+        "previewRequests": [],
+        "attemptTimeline": [
+          {
+            "phase": "initial",
+            "status": "idle-timed-out",
+            "durationMs": 61815,
+            "continuedSession": false,
+            "verdict": "failed"
+          },
+          {
+            "phase": "retry",
+            "status": "timed-out",
+            "durationMs": 71467,
+            "continuedSession": true,
+            "verdict": "failed"
+          }
+        ],
+        "verifierEvidence": {
+          "hint": "Observed project stack frames: tqdm/_monitor.py:66 in run: with self.tqdm_cls.get_lock(): | tqdm/_monitor.py:44 in exit: self.join()",
+          "failures": [
+            {
+              "check": "The atexit callback returns and signals the monitor while its write lock is still held",
+              "observed": "timed out",
+              "expected": "completed"
+            }
+          ]
+        }
+      },
+      {
+        "case": "tqdm-exit-1751",
+        "system": "auto-resume",
+        "verified": false,
+        "durationMs": 141177,
+        "modelRequests": 4,
+        "modelToolCalls": 2,
+        "traceFileChanges": 0,
+        "outcome": null,
+        "attempts": 1,
+        "initialStatus": "timed-out",
+        "retryCauses": [],
+        "stallInjected": true,
+        "providerProgress": 143,
+        "providerGenerationMaxGapMs": 262,
+        "modelProgressEvents": 0,
+        "resumedFocusRequests": 0,
+        "rejectedResumeReads": 0,
+        "rejectedResumeEdits": 0,
+        "previewChecks": 0,
+        "previewPasses": 0,
+        "tokens": {
+          "prompt_tokens": 3425,
+          "completion_tokens": 94
+        },
+        "actions": [
+          "read",
+          "interrupted",
+          "read",
+          "unfinished"
+        ],
+        "previewRequests": [],
+        "verifierEvidence": {
+          "hint": "Observed project stack frames: tqdm/_monitor.py:66 in run: with self.tqdm_cls.get_lock(): | tqdm/_monitor.py:44 in exit: self.join()",
+          "failures": [
+            {
+              "check": "The atexit callback returns and signals the monitor while its write lock is still held",
+              "observed": "timed out",
+              "expected": "completed"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "previewRequests": [
+    {
+      "case": "tqdm-1",
+      "verified": false,
+      "request": 4,
+      "checks": [
+        {
+          "verdict": "failed",
+          "feedback": "    ...<5 lines>...\n        TqdmKeyError(\"Unknown argument(s): \" + str(kwargs)))\ntqdm.std.TqdmKeyError: \"Unknown argument(s): {'start': 0}\"",
+          "durationMs": 3275
+        }
+      ],
+      "modelCalls": 3,
+      "forwardedTools": []
+    },
+    {
+      "case": "tqdm-lock-469",
+      "verified": false,
+      "request": 3,
+      "checks": [
+        {
+          "verdict": "failed",
+          "feedback": "The same thread can enter the default write lock a second time while holding it: observed \"TypeError: acquire() got an unexpected keyword argument 'blocking'\"; expected \"completed\".",
+          "durationMs": 1705
+        }
+      ],
+      "modelCalls": 2,
+      "forwardedTools": []
+    },
+    {
+      "case": "tqdm-monitor-527",
+      "verified": false,
+      "request": 3,
+      "checks": [
+        {
+          "verdict": "failed",
+          "feedback": "Observed project stack frames: tqdm/_monitor.py:53 in run: self._sleep(self.sleep_interval) | tqdm/_monitor.py:43 in exit: self.join()\nTMonitor.exit and join return within three seconds even with a 45-second polling interval: observed \"timed out\"; expected \"completed\".",
+          "durationMs": 3871
+        }
+      ],
+      "modelCalls": 2,
+      "forwardedTools": []
+    }
+  ],
+  "scriptedNativeSmoke": {
+    "replace": {
+      "outcome": "recovered",
+      "previewChecks": [
+        {
+          "verdict": "failed",
+          "feedback": "rate: observed 4; expected 7.",
+          "durationMs": 282
+        },
+        {
+          "verdict": "passed",
+          "feedback": "",
+          "durationMs": 303
+        }
+      ],
+      "modelCalls": 2,
+      "forwardedTools": [
+        "edit"
+      ]
+    },
+    "repeat": {
+      "outcome": "failed",
+      "previewChecks": [
+        {
+          "verdict": "failed",
+          "feedback": "rate: observed 4; expected 7.",
+          "durationMs": 307
+        },
+        {
+          "verdict": "failed",
+          "feedback": "rate: observed 5; expected 7.",
+          "durationMs": 295
+        }
+      ],
+      "modelCalls": 2,
+      "forwardedTools": []
+    }
+  },
+  "previousRun": {
+    "record": "recovery-repeated-edits.json",
+    "summary": {
+      "loop-watch": {
+        "verified": 2,
+        "attempted": 9
+      },
+      "auto-resume": {
+        "verified": 2,
+        "attempted": 9
+      }
+    }
+  }
+}
