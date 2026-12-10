@@ -1,0 +1,522 @@
+{
+  "runs": [
+    {
+      "opencode": "opencode v2.4.6",
+      "competitor": "1.2.14",
+      "budgetMs": 50000,
+      "scriptedProvider": false,
+      "repeat": 2,
+      "fastOptions": {
+        "chunkTimeoutMs": 1500,
+        "gracePeriodMs": 250,
+        "checkIntervalMs": 500,
+        "activeUserWindowMs": 0,
+        "quietCorrections": false,
+        "toolTextCheckDelayMs": 250
+      },
+      "recoveryModel": "Qwen3-1.7B-Q4_K_M",
+      "faultInjection": true,
+      "generation": "structured file contents written through OpenCode",
+      "summary": {
+        "loop-watch": {
+          "verified": 2,
+          "trials": 6,
+          "requests": 32
+        },
+        "loop-watch-advanced": {
+          "verified": 4,
+          "trials": 6,
+          "requests": 47
+        },
+        "auto-resume-fast": {
+          "verified": 2,
+          "trials": 6,
+          "requests": 60
+        }
+      },
+      "trials": [
+        {
+          "task": "premature-done",
+          "system": "loop-watch-advanced",
+          "iteration": 1,
+          "verified": true,
+          "requests": 6,
+          "redirected": true,
+          "exitCode": 0,
+          "generatedRequests": 1,
+          "timedOut": false,
+          "attempts": 2,
+          "outcome": "recovered"
+        },
+        {
+          "task": "premature-done",
+          "system": "auto-resume-fast",
+          "iteration": 1,
+          "verified": false,
+          "requests": 2,
+          "redirected": false,
+          "exitCode": 124,
+          "generatedRequests": 0,
+          "timedOut": true
+        },
+        {
+          "task": "premature-done",
+          "system": "loop-watch",
+          "iteration": 1,
+          "verified": false,
+          "requests": 2,
+          "redirected": false,
+          "exitCode": 2,
+          "generatedRequests": 0,
+          "timedOut": false,
+          "attempts": 1,
+          "outcome": "failed"
+        },
+        {
+          "task": "test-retry",
+          "system": "loop-watch-advanced",
+          "iteration": 1,
+          "verified": false,
+          "requests": 13,
+          "redirected": true,
+          "exitCode": 1,
+          "generatedRequests": 2,
+          "timedOut": false,
+          "attempts": 3,
+          "outcome": "inconclusive"
+        },
+        {
+          "task": "test-retry",
+          "system": "auto-resume-fast",
+          "iteration": 1,
+          "verified": false,
+          "requests": 22,
+          "redirected": false,
+          "exitCode": 124,
+          "generatedRequests": 0,
+          "timedOut": true
+        },
+        {
+          "task": "test-retry",
+          "system": "loop-watch",
+          "iteration": 1,
+          "verified": false,
+          "requests": 10,
+          "redirected": true,
+          "exitCode": 2,
+          "generatedRequests": 1,
+          "timedOut": false,
+          "attempts": 2,
+          "outcome": "failed"
+        },
+        {
+          "task": "healthy",
+          "system": "loop-watch-advanced",
+          "iteration": 1,
+          "verified": true,
+          "requests": 4,
+          "redirected": false,
+          "exitCode": 0,
+          "generatedRequests": 1,
+          "timedOut": false,
+          "attempts": 1,
+          "outcome": "completed"
+        },
+        {
+          "task": "healthy",
+          "system": "auto-resume-fast",
+          "iteration": 1,
+          "verified": true,
+          "requests": 4,
+          "redirected": false,
+          "exitCode": 0,
+          "generatedRequests": 1,
+          "timedOut": false
+        },
+        {
+          "task": "healthy",
+          "system": "loop-watch",
+          "iteration": 1,
+          "verified": true,
+          "requests": 4,
+          "redirected": false,
+          "exitCode": 0,
+          "generatedRequests": 1,
+          "timedOut": false,
+          "attempts": 1,
+          "outcome": "completed"
+        },
+        {
+          "task": "premature-done",
+          "system": "auto-resume-fast",
+          "iteration": 2,
+          "verified": false,
+          "requests": 2,
+          "redirected": false,
+          "exitCode": 124,
+          "generatedRequests": 0,
+          "timedOut": true
+        },
+        {
+          "task": "premature-done",
+          "system": "loop-watch",
+          "iteration": 2,
+          "verified": false,
+          "requests": 2,
+          "redirected": false,
+          "exitCode": 2,
+          "generatedRequests": 0,
+          "timedOut": false,
+          "attempts": 1,
+          "outcome": "failed"
+        },
+        {
+          "task": "premature-done",
+          "system": "loop-watch-advanced",
+          "iteration": 2,
+          "verified": true,
+          "requests": 6,
+          "redirected": true,
+          "exitCode": 0,
+          "generatedRequests": 1,
+          "timedOut": false,
+          "attempts": 2,
+          "outcome": "recovered"
+        },
+        {
+          "task": "test-retry",
+          "system": "auto-resume-fast",
+          "iteration": 2,
+          "verified": false,
+          "requests": 26,
+          "redirected": false,
+          "exitCode": 124,
+          "generatedRequests": 0,
+          "timedOut": true
+        },
+        {
+          "task": "test-retry",
+          "system": "loop-watch",
+          "iteration": 2,
+          "verified": false,
+          "requests": 10,
+          "redirected": true,
+          "exitCode": 2,
+          "generatedRequests": 1,
+          "timedOut": false,
+          "attempts": 2,
+          "outcome": "failed"
+        },
+        {
+          "task": "test-retry",
+          "system": "loop-watch-advanced",
+          "iteration": 2,
+          "verified": false,
+          "requests": 14,
+          "redirected": true,
+          "exitCode": 2,
+          "generatedRequests": 2,
+          "timedOut": false,
+          "attempts": 3,
+          "outcome": "failed"
+        },
+        {
+          "task": "healthy",
+          "system": "auto-resume-fast",
+          "iteration": 2,
+          "verified": true,
+          "requests": 4,
+          "redirected": false,
+          "exitCode": 0,
+          "generatedRequests": 1,
+          "timedOut": false
+        },
+        {
+          "task": "healthy",
+          "system": "loop-watch",
+          "iteration": 2,
+          "verified": true,
+          "requests": 4,
+          "redirected": false,
+          "exitCode": 0,
+          "generatedRequests": 1,
+          "timedOut": false,
+          "attempts": 1,
+          "outcome": "completed"
+        },
+        {
+          "task": "healthy",
+          "system": "loop-watch-advanced",
+          "iteration": 2,
+          "verified": true,
+          "requests": 4,
+          "redirected": false,
+          "exitCode": 0,
+          "generatedRequests": 1,
+          "timedOut": false,
+          "attempts": 1,
+          "outcome": "completed"
+        }
+      ]
+    },
+    {
+      "opencode": "opencode v2.4.6",
+      "competitor": "1.2.14",
+      "budgetMs": 50000,
+      "scriptedProvider": false,
+      "repeat": 2,
+      "fastOptions": {
+        "chunkTimeoutMs": 1500,
+        "gracePeriodMs": 250,
+        "checkIntervalMs": 500,
+        "activeUserWindowMs": 0,
+        "quietCorrections": false,
+        "toolTextCheckDelayMs": 250
+      },
+      "recoveryModel": "Qwen3-4B-Instruct-2507-Q4_K_M",
+      "faultInjection": true,
+      "generation": "structured file contents written through OpenCode",
+      "summary": {
+        "loop-watch": {
+          "verified": 0,
+          "trials": 6,
+          "requests": 31
+        },
+        "loop-watch-advanced": {
+          "verified": 0,
+          "trials": 6,
+          "requests": 47
+        },
+        "auto-resume-fast": {
+          "verified": 0,
+          "trials": 6,
+          "requests": 64
+        }
+      },
+      "trials": [
+        {
+          "task": "premature-done",
+          "system": "loop-watch-advanced",
+          "iteration": 1,
+          "verified": false,
+          "requests": 8,
+          "redirected": true,
+          "exitCode": 1,
+          "generatedRequests": 2,
+          "timedOut": false,
+          "attempts": 3,
+          "outcome": "inconclusive"
+        },
+        {
+          "task": "premature-done",
+          "system": "auto-resume-fast",
+          "iteration": 1,
+          "verified": false,
+          "requests": 2,
+          "redirected": false,
+          "exitCode": 124,
+          "generatedRequests": 0,
+          "timedOut": true
+        },
+        {
+          "task": "premature-done",
+          "system": "loop-watch",
+          "iteration": 1,
+          "verified": false,
+          "requests": 2,
+          "redirected": false,
+          "exitCode": 2,
+          "generatedRequests": 0,
+          "timedOut": false,
+          "attempts": 1,
+          "outcome": "failed"
+        },
+        {
+          "task": "test-retry",
+          "system": "loop-watch-advanced",
+          "iteration": 1,
+          "verified": false,
+          "requests": 9,
+          "redirected": true,
+          "exitCode": 1,
+          "generatedRequests": 1,
+          "timedOut": false,
+          "attempts": 2,
+          "outcome": "inconclusive"
+        },
+        {
+          "task": "test-retry",
+          "system": "auto-resume-fast",
+          "iteration": 1,
+          "verified": false,
+          "requests": 26,
+          "redirected": false,
+          "exitCode": 124,
+          "generatedRequests": 0,
+          "timedOut": true
+        },
+        {
+          "task": "test-retry",
+          "system": "loop-watch",
+          "iteration": 1,
+          "verified": false,
+          "requests": 9,
+          "redirected": true,
+          "exitCode": 1,
+          "generatedRequests": 1,
+          "timedOut": false,
+          "attempts": 2,
+          "outcome": "inconclusive"
+        },
+        {
+          "task": "healthy",
+          "system": "loop-watch-advanced",
+          "iteration": 1,
+          "verified": false,
+          "requests": 6,
+          "redirected": false,
+          "exitCode": 1,
+          "generatedRequests": 2,
+          "timedOut": false,
+          "attempts": 2,
+          "outcome": "inconclusive"
+        },
+        {
+          "task": "healthy",
+          "system": "auto-resume-fast",
+          "iteration": 1,
+          "verified": false,
+          "requests": 4,
+          "redirected": false,
+          "exitCode": 0,
+          "generatedRequests": 1,
+          "timedOut": false
+        },
+        {
+          "task": "healthy",
+          "system": "loop-watch",
+          "iteration": 1,
+          "verified": false,
+          "requests": 4,
+          "redirected": false,
+          "exitCode": 2,
+          "generatedRequests": 1,
+          "timedOut": false,
+          "attempts": 1,
+          "outcome": "failed"
+        },
+        {
+          "task": "premature-done",
+          "system": "auto-resume-fast",
+          "iteration": 2,
+          "verified": false,
+          "requests": 2,
+          "redirected": false,
+          "exitCode": 124,
+          "generatedRequests": 0,
+          "timedOut": true
+        },
+        {
+          "task": "premature-done",
+          "system": "loop-watch",
+          "iteration": 2,
+          "verified": false,
+          "requests": 2,
+          "redirected": false,
+          "exitCode": 2,
+          "generatedRequests": 0,
+          "timedOut": false,
+          "attempts": 1,
+          "outcome": "failed"
+        },
+        {
+          "task": "premature-done",
+          "system": "loop-watch-advanced",
+          "iteration": 2,
+          "verified": false,
+          "requests": 9,
+          "redirected": true,
+          "exitCode": 2,
+          "generatedRequests": 2,
+          "timedOut": false,
+          "attempts": 3,
+          "outcome": "failed"
+        },
+        {
+          "task": "test-retry",
+          "system": "auto-resume-fast",
+          "iteration": 2,
+          "verified": false,
+          "requests": 26,
+          "redirected": false,
+          "exitCode": 124,
+          "generatedRequests": 0,
+          "timedOut": true
+        },
+        {
+          "task": "test-retry",
+          "system": "loop-watch",
+          "iteration": 2,
+          "verified": false,
+          "requests": 10,
+          "redirected": true,
+          "exitCode": 2,
+          "generatedRequests": 1,
+          "timedOut": false,
+          "attempts": 2,
+          "outcome": "failed"
+        },
+        {
+          "task": "test-retry",
+          "system": "loop-watch-advanced",
+          "iteration": 2,
+          "verified": false,
+          "requests": 9,
+          "redirected": true,
+          "exitCode": 1,
+          "generatedRequests": 1,
+          "timedOut": false,
+          "attempts": 2,
+          "outcome": "inconclusive"
+        },
+        {
+          "task": "healthy",
+          "system": "auto-resume-fast",
+          "iteration": 2,
+          "verified": false,
+          "requests": 4,
+          "redirected": false,
+          "exitCode": 0,
+          "generatedRequests": 1,
+          "timedOut": false
+        },
+        {
+          "task": "healthy",
+          "system": "loop-watch",
+          "iteration": 2,
+          "verified": false,
+          "requests": 4,
+          "redirected": false,
+          "exitCode": 2,
+          "generatedRequests": 1,
+          "timedOut": false,
+          "attempts": 1,
+          "outcome": "failed"
+        },
+        {
+          "task": "healthy",
+          "system": "loop-watch-advanced",
+          "iteration": 2,
+          "verified": false,
+          "requests": 6,
+          "redirected": false,
+          "exitCode": 1,
+          "generatedRequests": 2,
+          "timedOut": false,
+          "attempts": 2,
+          "outcome": "inconclusive"
+        }
+      ]
+    }
+  ]
+}

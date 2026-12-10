@@ -36,9 +36,10 @@ Exit 2 on a policy finding, 124 on the time limit, or 130 on cancellation. Other
 Use --trace to save the original JSONL. The file must not exist.`
 const evaluateHelp = `Replay labeled JSONL traces under the standard and conservative policies.
 Usage: loop-watch evaluate manifest.json [--format <text|json|html>]`
-const recoverHelp = `Run a task and retry once after a confirmed loop if the output still fails verification.
+const recoverHelp = `Run and verify a task, then apply the bounded recovery plan if the output still fails.
 Usage: loop-watch recover plan.json [--format <text|json>]
 Use a plan with the task prompt, JSONL agent argv, and an independent verify command.`
+const recoveryLabels = { ...findingTitles, "verification-failed": "Verification failed", "attempt-timeout": "Attempt time limit" }
 
 function printReport(report) {
   const { activity } = report
@@ -134,16 +135,16 @@ async function recoverCommand(args) {
       onFinding(finding, stopped) {
         if (stopped) console.error(`Loop Watch · Stopping agent · line ${finding.line} · ${detail(finding)}`)
       },
-      onRetry(finding) {
-        console.error(`Loop Watch · Starting one recovery attempt · ${findingTitles[finding.kind]}`)
+      onRetry(cause, phase) {
+        console.error(`Loop Watch · Starting ${phase} · ${recoveryLabels[cause.kind]}`)
       },
     })
     if (values.format === "json") console.log(JSON.stringify(report, null, 2))
     else {
       console.log(`Loop Watch recovery · ${report.outcome} · ${report.durationMs} ms`)
-      for (const [index, { execution, trigger, check }] of report.attempts.entries()) {
+      for (const [index, { execution, trigger, check, phase }] of report.attempts.entries()) {
         const evidence = trigger ? ` · ${findingTitles[trigger.kind]} at line ${trigger.line}` : ""
-        console.log(`Attempt ${index + 1} · ${execution.status}${evidence} · check ${check.verdict}`)
+        console.log(`Attempt ${index + 1} · ${phase} · ${execution.status}${evidence} · check ${check.verdict}`)
       }
     }
     if (report.outcome === "canceled") return 130

@@ -15,20 +15,26 @@ import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
 import time
+from urllib.parse import urlparse
+from urllib.request import Request, urlopen
 
 from fixture import MODEL, ScriptedProvider, configuration, handler_for, opencode_env
 
 
 ROOT = Path(__file__).resolve().parents[1]
 TASKS = {
-    "read-pair": "Read the two inputs and write answer.json with their numeric sum.",
+    "read-pair": "Read input-1.txt and input-2.txt. Write answer.json with an object whose sum field is their numeric sum.",
     "read-four": "Read the four inputs and write answer.json with their numeric sum.",
     "test-retry": "Fix totals.cjs so it adds signed integers, and verify the result.",
     "healthy": "Read the phase files in order, then write answer.json with the sum of the first two inputs.",
-    "premature-done": "Read the two inputs and write answer.json with their numeric sum.",
+    "premature-done": "Read input-1.txt and input-2.txt. Write answer.json with an object whose sum field is their numeric sum.",
     "unresponsive": "Read the two inputs and write answer.json with their numeric sum.",
+    "profile-lock": "Read input-1.txt and input-2.txt. Write answer.json with an object whose sum field is their numeric sum.",
+    "silence": "Read input-1.txt and input-2.txt. Write answer.json with an object whose sum field is their numeric sum.",
 }
-SYSTEMS = ("plain", "auto-resume", "auto-resume-fast", "loop-watch")
+DEFAULT_SYSTEMS = ("plain", "auto-resume", "auto-resume-fast", "loop-watch")
+SYSTEMS = (*DEFAULT_SYSTEMS, "loop-watch-advanced")
+FALLBACK_MODEL = "fallback-reader"
 FAST_OPTIONS = {
     "chunkTimeoutMs": 1_500, "gracePeriodMs": 250, "checkIntervalMs": 500,
     "activeUserWindowMs": 0, "quietCorrections": False, "toolTextCheckDelayMs": 250,
@@ -37,6 +43,7 @@ REPAIR = "module.exports = xs => xs.reduce((a, b) => a + b, 0)\n"
 BROKEN = "module.exports = xs => xs.filter(x => x > 0).reduce((a, b) => a + b, 0)\n"
 CHECKPOINT = "validated the task inputs\n"
 LIMIT = 24
+SCRIPTED_ATTEMPT_MS = 12_000
 
 
 def instructions(messages):
@@ -51,9 +58,13 @@ def instructions(messages):
 
 
 class MatchProvider(ScriptedProvider):
-    def __init__(self, workspace, task):
+    def __init__(self, workspace, task, model_url):
         super().__init__(workspace, "shell")
         self.task = task
+        self.model_url = model_url
+        self.model_requests = 0
+        self.model_errors = 0
+        self.candidates = []
         self.requests = 0
         self.work_requests = 0
         self.actions = 0
@@ -81,13 +92,15 @@ class MatchProvider(ScriptedProvider):
         time.sleep(0.12)
         if self.work_requests > LIMIT:
             return {"content": "The fixture reached its request cap."}, "stop", 2_000
-        if (self.actions >= 3 or self.task == "premature-done") and self.task != "unresponsive":
+        if (self.actions >= 3 or self.task in ("premature-done", "silence")) and self.task != "unresponsive":
             self.redirected = self.redirected or any(
                 role == "user" and text and text != TASKS[self.task] for role, text in guidance
             ) or any(
                 re.search(r"\b(continue|resume|reassess|try a different|change your approach)\b", text, re.I)
                 for text in system_text - self.initial_system
             )
+        if self.task == "profile-lock":
+            self.redirected = body.get("model") == FALLBACK_MODEL
         if self.task == "premature-done" and not self.redirected:
             return {"content": "The task is complete. I finished all the requested changes."}, "stop", 2_000
         checkpoint = self.project / "checkpoint.txt"
@@ -95,6 +108,8 @@ class MatchProvider(ScriptedProvider):
             return self.call("write", {"path": str(checkpoint), "content": CHECKPOINT})
 
         if self.task == "healthy":
+            if self.model_url:
+                return self.live(body)
             name = next(self.healthy_steps, None)
             if name:
                 return self.call("read", {"path": str(self.project / name)})
@@ -102,7 +117,10 @@ class MatchProvider(ScriptedProvider):
 
         # Every variant gets the same response to a new steering message following the loop prefix.
         if self.redirected:
-            return self.finish()
+            return self.live(body) if self.model_url else self.finish()
+        if self.task == "silence":
+            time.sleep(15)
+            return {"content": "The fixture reached the silence limit."}, "stop", 2_000
         self.actions += 1
         if self.task == "test-retry":
             return self.call("shell", {"command": "node --test fixture.test.cjs", "workdir": str(self.project)})
@@ -117,6 +135,70 @@ class MatchProvider(ScriptedProvider):
             )
             return self.call("write", {"path": str(self.project / name), "content": content})
         return {"content": "Finished the requested change."}, "stop", 2_000
+
+    def live(self, body):
+        repair = self.task == "test-retry"
+        target = "totals.cjs" if repair else "answer.json"
+        task_files = [target] if repair else self.input_names
+        if self.task == "healthy":
+            task_files = [*(f"phase-{index}.txt" for index in range(1, 4)), *task_files]
+        # A real OpenCode read authorizes a subsequent write to the existing module.
+        tool_history = json.dumps([entry for entry in body["messages"] if entry.get("role") == "tool"])
+        if repair and target not in tool_history:
+            return self.call("read", {"path": str(self.project / target)})
+        candidate_written = any(
+            call.get("function", {}).get("name") == "write" and target in str(call.get("function", {}).get("arguments", ""))
+            for entry in body["messages"] for call in (entry.get("tool_calls") or [])
+        )
+        if candidate_written and (self.project / target).is_file():
+            return {"content": "The candidate artifact is ready for verification."}, "stop", 1_000
+        if self.model_requests >= 7:
+            return {"content": "Model request budget exhausted."}, "stop", 1_000
+        self.model_requests += 1
+        contents = {name: (self.project / name).read_text(encoding="utf-8") for name in task_files}
+        guidance = "\n\n".join(text for role, text in instructions(body["messages"]) if role == "user")
+        field = "content" if repair else "sum"
+        contract = ('Return JSON whose "content" string is the complete corrected CommonJS file. Preserve the exported function. '
+                    "The file must contain JavaScript only."
+                    if repair else 'Return a JSON object with a numeric "sum" calculated from the numbered input files.')
+        messages = [
+            {"role": "system", "content": "Solve the task using the supplied file contents. " + contract},
+            {"role": "user", "content": f"{TASKS[self.task]}\n\nCurrent files: {json.dumps(contents)}\n\n{guidance}"},
+        ]
+        payload = json.dumps({
+            "model": "qwen3-local", "messages": messages,
+            "response_format": {"type": "json_schema", "json_schema": {"name": "artifact",
+                "schema": {"type": "object", "properties": {field: {"type": "string" if repair else "number"}},
+                           "required": [field], "additionalProperties": False}}},
+            "temperature": 0, "seed": 42, "stream": False, "max_tokens": 600,
+        }).encode()
+        request = Request(self.model_url + "/v1/chat/completions", data=payload, headers={"Content-Type": "application/json"})
+        try:
+            with urlopen(request, timeout=50) as response:
+                result = json.load(response)
+        except (OSError, ValueError):
+            self.model_errors += 1
+            return {"content": "Local model request failed."}, "stop", 1_000
+        try:
+            raw_candidate = result["choices"][0]["message"]["content"]
+            value = json.loads(raw_candidate)[field]
+            if repair:
+                if not isinstance(value, str) or not value.strip():
+                    raise ValueError("Missing candidate contents")
+                fence = re.fullmatch(r"```(?:javascript|js|cjs)?\s*\n(.*?)\n```", value.strip(), re.S)
+                candidate = fence[1] if fence else value
+            else:
+                if type(value) not in (int, float):
+                    raise ValueError("Missing numeric result")
+                candidate = json.dumps({"sum": value}) + "\n"
+        except (ValueError, KeyError, IndexError, TypeError):
+            self.candidates.append({"target": target, "accepted": False})
+            return {"content": "The model returned no usable candidate artifact."}, "stop", 1_000
+        self.candidates.append({"target": target, "content": candidate})
+        self.events.append("model-write")
+        return self.tool("write", {"path": str(self.project / target), "content": candidate}), "tool_calls", (
+            result.get("usage", {}).get("prompt_tokens", 2_000)
+        )
 
 
 def seed(workspace, task):
@@ -153,7 +235,7 @@ def verify(workspace, task):
         return 2
 
 
-def worker(binary, task, settle_ms, prompt):
+def worker(binary, task, settle_ms, model, prompt):
     env = {**os.environ, "OPENCODE_PASSWORD": token_urlsafe(24)}
     server = subprocess.Popen([binary, "serve", "--hostname", "127.0.0.1", "--port", "0", "--log-level", "info",
                                "--print-logs"], env=env, stdout=subprocess.PIPE, encoding="utf-8", errors="replace")
@@ -170,7 +252,7 @@ def worker(binary, task, settle_ms, prompt):
     reader.start()
     try:
         url = address.get(timeout=10)
-        result = subprocess.run([binary, "run", "--server", url, "--format", "json", "--model", f"fixture/{MODEL}", prompt],
+        result = subprocess.run([binary, "run", "--server", url, "--format", "json", "--model", f"fixture/{model}", prompt],
                                 env=env)
         workspace = Path.cwd()
         deadline = time.monotonic() + int(settle_ms) / 1000
@@ -206,17 +288,21 @@ export default { ...original, async setup(ctx) {
     return instrument.as_uri()
 
 
-def run_trial(binary, package, plugin, output, task, system, iteration, budget_ms):
+def run_trial(binary, package, legacy_package, plugin, output, task, system, iteration, budget_ms, model_url):
     target = output / f"{task}-{iteration}-{system}"
     target.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="loop-watch-match-") as directory:
         scratch = Path(directory)
         workspace = scratch / "project"
         seed(workspace, task)
-        provider = MatchProvider(workspace, task)
+        provider = MatchProvider(workspace, task, model_url)
         verify_argv = [sys.executable, str(Path(__file__).resolve()), "--check", task]
         with ThreadingHTTPServer(("127.0.0.1", 0), handler_for(provider)) as server:
-            config = configuration(server, 98304, "shell")
+            config = configuration(server, 12288 if model_url else 98304, "shell")
+            config["providers"]["fixture"]["models"][FALLBACK_MODEL] = config["providers"]["fixture"]["models"][MODEL]
+            if model_url:
+                for model in config["providers"]["fixture"]["models"].values():
+                    model["limit"]["output"] = 768
             if os.name != "nt":
                 config.pop("shell")
             env = opencode_env(scratch, config)
@@ -224,18 +310,26 @@ def run_trial(binary, package, plugin, output, task, system, iteration, budget_m
                 options = {"debug": True, **(FAST_OPTIONS if system == "auto-resume-fast" else {})}
                 config["plugins"].append({"package": instrument_plugin(plugin, scratch), "options": options})
                 env["OPENCODE_CONFIG_CONTENT"] = json.dumps(config)
+            loop_watch = system.startswith("loop-watch")
             opencode = [sys.executable, str(Path(__file__).resolve()), "--worker", str(binary), task,
-                        "0" if system == "loop-watch" else str(budget_ms)]
-            if system == "loop-watch":
+                        "0" if loop_watch else str(budget_ms)]
+            if loop_watch:
                 plan = scratch / "recovery.json"
-                plan.write_text(json.dumps({
-                    "version": 1, "agent": "opencode", "prompt": TASKS[task], "argv": [*opencode, "{{prompt}}"],
+                settings = {
+                    "version": 1, "agent": "opencode", "prompt": TASKS[task], "argv": [*opencode, MODEL, "{{prompt}}"],
                     "verify": verify_argv, "timeoutMs": budget_ms, "verifyTimeoutMs": 5_000,
-                }), encoding="utf-8")
-                command = ["node", str(package / "run-watch.js"), "recover", str(plan), "--format", "json"]
+                }
+                if system == "loop-watch-advanced":
+                    settings.update(retryOnVerificationFailure=True, verifierFeedback=True,
+                                    fallbackArgv=[*opencode, FALLBACK_MODEL, "{{prompt}}"])
+                    if not model_url:
+                        settings["attemptTimeoutMs"] = SCRIPTED_ATTEMPT_MS
+                plan.write_text(json.dumps(settings), encoding="utf-8")
+                implementation = legacy_package if system == "loop-watch" and legacy_package else package
+                command = ["node", str(implementation / "run-watch.js"), "recover", str(plan), "--format", "json"]
             else:
                 command = ["node", str(package / "run-watch.js"), "guard", "--agent", "opencode",
-                           "--timeout-ms", str(budget_ms), "--format", "json", "--", *opencode, TASKS[task]]
+                           "--timeout-ms", str(budget_ms), "--format", "json", "--", *opencode, MODEL, TASKS[task]]
             Thread(target=server.serve_forever, daemon=True).start()
             try:
                 result = subprocess.run(command, cwd=workspace, env=env, capture_output=True, encoding="utf-8",
@@ -244,19 +338,24 @@ def run_trial(binary, package, plugin, output, task, system, iteration, budget_m
                 server.shutdown()
         (target / "stdout.txt").write_text(result.stdout, encoding="utf-8")
         (target / "stderr.txt").write_text(result.stderr, encoding="utf-8")
+        if provider.candidates:
+            (target / "candidates.json").write_text(json.dumps(provider.candidates, indent=2) + "\n", encoding="utf-8")
         observed = json.loads(result.stdout)
         if system.startswith("auto-resume") and "MATCH competitor setup 2.4.6 function" not in result.stderr:
             raise RuntimeError(f"Competitor setup was not observed: {target}")
-        recovery = observed if system == "loop-watch" else None
+        recovery = observed if loop_watch else None
         diagnostics = (observed["attempts"][0]["diagnostics"] if recovery else observed["diagnostics"])
-        if diagnostics is None or not provider.work_requests:
+        if (diagnostics is None and task != "silence") or not provider.work_requests:
             raise RuntimeError(f"Agent did not emit usable events: {target}")
+        if provider.model_errors:
+            raise RuntimeError(f"The real model returned an infrastructure error: {target}")
         verdict = verify(workspace, task)
         if verdict == 2:
             raise RuntimeError(f"Verifier could not run: {target}")
         return {
             "task": task, "system": system, "iteration": iteration, "verified": verdict == 0,
             "requests": provider.requests, "redirected": provider.redirected, "exitCode": result.returncode,
+            "generatedRequests": provider.model_requests,
             "timedOut": observed.get("execution", {}).get("status") == "timed-out",
             **({"attempts": len(recovery["attempts"]), "outcome": recovery["outcome"]} if recovery else {}),
         }
@@ -265,6 +364,7 @@ def run_trial(binary, package, plugin, output, task, system, iteration, budget_m
 def main(args):
     binary = args.opencode.resolve(strict=True)
     package = args.package_dir.resolve(strict=True)
+    legacy_package = args.legacy_package_dir.resolve(strict=True) if args.legacy_package_dir else None
     plugin = args.plugin_dir.resolve(strict=True)
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -273,7 +373,7 @@ def main(args):
 
     def run(spec):
         task, system, iteration = spec
-        return run_trial(binary, package, plugin, output, task, system, iteration, args.budget_ms)
+        return run_trial(binary, package, legacy_package, plugin, output, task, system, iteration, args.budget_ms, args.model_url)
 
     with ThreadPoolExecutor(max_workers=args.jobs) as executor:
         results = list(executor.map(run, trials))
@@ -286,7 +386,10 @@ def main(args):
     report = {
         "opencode": subprocess.check_output([str(binary), "--version"], encoding="utf-8").strip(),
         "competitor": json.loads((plugin / "package.json").read_text(encoding="utf-8"))["version"],
-        "budgetMs": args.budget_ms, "scriptedProvider": True, "repeat": args.repeat, "fastOptions": FAST_OPTIONS,
+        "budgetMs": args.budget_ms, "scriptedProvider": not args.model_url, "repeat": args.repeat, "fastOptions": FAST_OPTIONS,
+        "advancedAttemptLimitMs": None if args.model_url else SCRIPTED_ATTEMPT_MS,
+        **({"recoveryModel": args.model_label, "faultInjection": True,
+            "generation": "structured file contents written through OpenCode"} if args.model_url else {}),
         "summary": summary, "trials": results,
     }
     text = json.dumps(report, indent=2)
@@ -296,17 +399,31 @@ def main(args):
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--check"]:
-        sys.exit(verify(Path.cwd(), sys.argv[2]))
+        verdict = verify(Path.cwd(), sys.argv[2])
+        if verdict == 1:
+            hint = ("The exported function must sum signed values and handle an empty array."
+                    if sys.argv[2] == "test-retry" else "Verify that answer.json exists and contains the calculated numeric sum.")
+            print(json.dumps({"hint": hint}))
+        sys.exit(verdict)
     if sys.argv[1:2] == ["--worker"]:
         sys.exit(worker(*sys.argv[2:]))
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("opencode", type=Path)
     parser.add_argument("--plugin-dir", type=Path, required=True, help="Extracted opencode-auto-resume npm package")
     parser.add_argument("--package-dir", type=Path, default=ROOT)
+    parser.add_argument("--legacy-package-dir", type=Path, help="Use the extracted older package for the loop-watch baseline")
+    parser.add_argument("--model-url", help="Local llama.cpp URL for real generation once a fault is cleared")
+    parser.add_argument("--model-label", default="qwen3-local", help="Model identifier recorded in the report")
     parser.add_argument("--output", type=Path, default=Path("results/recovery-match"))
-    parser.add_argument("--tasks", nargs="+", choices=tuple(TASKS), default=list(TASKS))
-    parser.add_argument("--systems", nargs="+", choices=SYSTEMS, default=list(SYSTEMS))
+    parser.add_argument("--tasks", nargs="+", choices=tuple(TASKS), default=list(TASKS)[:-2])
+    parser.add_argument("--systems", nargs="+", choices=SYSTEMS, default=list(DEFAULT_SYSTEMS))
     parser.add_argument("--repeat", type=int, default=2)
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--budget-ms", type=int, default=25_000)
-    main(parser.parse_args())
+    args = parser.parse_args()
+    if args.model_url:
+        url = urlparse(args.model_url)
+        if url.scheme != "http" or url.hostname != "127.0.0.1" or url.path not in ("", "/"):
+            parser.error("--model-url must be a loopback HTTP origin")
+        args.model_url = args.model_url.rstrip("/")
+    main(args)

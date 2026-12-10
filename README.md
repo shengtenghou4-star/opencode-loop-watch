@@ -4,7 +4,7 @@ Catch loops while Codex, OpenCode, or Claude Code is still running. Loop Watch s
 
 ## Recover a stuck run
 
-Use `recover` to stop a confirmed loop and try the task once in a fresh agent session. Both attempts use the same working directory. A separate verifier controls the outcome and runs before a retry, so work that already passes is kept.
+Use `recover` to stop a confirmed loop and run a bounded recovery plan. Each attempt uses the same working directory. A separate verifier controls the outcome and runs before a retry, so work that already passes is kept.
 
 Run the [offline demo](examples/recover/plan.json) from an empty scratch directory.
 
@@ -14,9 +14,18 @@ node /path/to/loop-watch/run-watch.js recover /path/to/loop-watch/examples/recov
 
 For a real task, set `prompt`, `agent`, the JSONL-enabled `argv`, and the independent `verify` command. Use `{{prompt}}` as one agent argument. `{{suite}}` resolves to the plan directory and `{{workspace}}` resolves to the current working directory. The initial command should start a new headless session. An optional `recoveryArgv` can select a different configuration of the same agent for the retry.
 
-The retry uses the original task and concise guidance tied to the finding. `stopOn` selects the findings that can trigger recovery. `timeoutMs` limits the entire run, including verification and the retry. The verifier exits 0 for accepted output, 1 for incorrect or missing output, and 2 or higher if verification cannot finish. The command exits 0 for verified success, 2 for known failure, 1 for an inconclusive result, or 130 on cancellation.
+The default plan retries once after a confirmed loop with the original task and guidance tied to the finding. `stopOn` selects the findings that can trigger recovery. Set any of these optional fields to change the plan.
 
-In a controlled OpenCode comparison, Loop Watch passed 8 of 12 trials. OpenCode Auto Resume passed 2 of 12 with either configuration. See the [comparison method and per-scenario results](docs/recovery-match.md).
+| Field | Behavior |
+| --- | --- |
+| `retryOnVerificationFailure` | Retry a clean exit with a valid trace when the independent check rejects the output. |
+| `attemptTimeoutMs` | Limit each agent attempt separately and allow recovery if it times out and the check finds incomplete work. |
+| `fallbackArgv` | Run one final attempt with a user-selected command after a retry leaves another recovery condition. |
+| `verifierFeedback` | Forward a verifier's JSON `{"hint":"..."}` on exit 1. The stdout payload is capped at 2 KiB and the report records whether the hint was sent. |
+
+`timeoutMs` limits the entire run, including verification and recovery. The verifier exits 0 for accepted output, 1 for incorrect or missing output, and 2 or higher if verification cannot finish. The command exits 0 for verified success, 2 for known failure, 1 for an inconclusive result, or 130 on cancellation.
+
+The expanded plan passed 10 of 12 controlled OpenCode trials. The v0.9 package passed 4 and OpenCode Auto Resume passed 2 on the same cases. See the [expanded comparison and reproduction commands](docs/bounded-recovery.md) and the [v0.9 comparison](docs/recovery-match.md).
 
 ## Guard a live run
 

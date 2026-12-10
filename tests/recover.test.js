@@ -10,13 +10,13 @@ const cli = fileURLToPath(new URL("../run-watch.js", import.meta.url))
 const agent = fileURLToPath(new URL("../examples/recover/scripted-agent.js", import.meta.url))
 const verifier = fileURLToPath(new URL("../examples/recover/verify.js", import.meta.url))
 
-async function run(t, mode, verify = [process.execPath, verifier], existingAnswer = false) {
+async function run(t, mode, verify = [process.execPath, verifier], existingAnswer = false, options = {}) {
   const workspace = await mkdtemp(join(tmpdir(), "loop-watch-recover-test-"))
   t.after(() => rm(workspace, { recursive: true, force: true }))
   const plan = join(workspace, "plan.json")
   await writeFile(plan, JSON.stringify({
     version: 1, agent: "opencode", prompt: "Write the verified answer.",
-    argv: [process.execPath, agent, "{{prompt}}", mode], verify, timeoutMs: 8_000, verifyTimeoutMs: 2_000,
+    argv: [process.execPath, agent, "{{prompt}}", mode], verify, timeoutMs: 8_000, verifyTimeoutMs: 2_000, ...options,
   }))
   if (existingAnswer) await writeFile(join(workspace, "answer.json"), '{"sum":9}\n')
   const result = spawnSync(process.execPath, [cli, "recover", plan, "--format", "json"], {
@@ -53,4 +53,39 @@ test("recover retries only once and skips the retry when verification cannot run
   assert.equal(accepted.report.attempts.length, 1)
   assert.equal(accepted.report.attempts[0].trigger.kind, "repeated-file-reads")
   assert.equal(accepted.report.attempts[0].check.verdict, "passed")
+})
+
+test("a clean exit with incorrect output can retry using bounded verifier feedback", async (t) => {
+  const verify = [process.execPath, "-e", `
+    if (!require("node:fs").existsSync("answer.json")) {
+      console.log(JSON.stringify({ hint: "Verified checkpoint hint" }))
+      process.exitCode = 1
+    }`]
+  const { result, report } = await run(t, "needs-hint", verify, false, {
+    retryOnVerificationFailure: true, verifierFeedback: true,
+  })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(report.outcome, "recovered")
+  assert.equal(report.attempts[0].trigger, null)
+  assert.equal(report.attempts[1].cause.kind, "verification-failed")
+  assert.equal(report.attempts[1].feedbackIncluded, true)
+  assert.doesNotMatch(result.stdout, /Verified checkpoint hint/)
+})
+
+test("alternate configuration runs once after a repeated failed retry", async (t) => {
+  const { result, report } = await run(t, "always-stall", undefined, false, {
+    fallbackArgv: [process.execPath, agent, "{{prompt}}", "clean"],
+  })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(report.outcome, "recovered")
+  assert.deepEqual(report.attempts.map(({ phase, check }) => [phase, check.verdict]),
+    [["initial", "failed"], ["retry", "failed"], ["fallback", "passed"]])
+})
+
+test("an attempt limit leaves time to verify and restart a silent agent", async (t) => {
+  const { result, report } = await run(t, "silent", undefined, false, { attemptTimeoutMs: 1_500 })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(report.attempts[0].execution.status, "timed-out")
+  assert.equal(report.attempts[1].cause.kind, "attempt-timeout")
+  assert.equal(report.attempts[1].check.verdict, "passed")
 })
