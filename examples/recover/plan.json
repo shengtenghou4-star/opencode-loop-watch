@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "agent": "opencode",
+  "prompt": "Use the fixture inputs to write answer.json containing the sum 9.",
+  "argv": ["node", "{{suite}}/scripted-agent.js", "{{prompt}}"],
+  "verify": ["node", "{{suite}}/verify.js"],
+  "stopOn": ["repeated-file-reads"],
+  "timeoutMs": 15000,
+  "verifyTimeoutMs": 3000
+}

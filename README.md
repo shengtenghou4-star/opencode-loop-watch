@@ -2,6 +2,22 @@
 
 Catch loops while Codex, OpenCode, or Claude Code is still running. Loop Watch shows the evidence, can stop a stuck process on a selected finding, and runs paired benchmarks to check whether agent or model changes break tasks.
 
+## Recover a stuck run
+
+Use `recover` to stop a confirmed loop and try the task once in a fresh agent session. Both attempts use the same working directory. A separate verifier controls the outcome and runs before a retry, so work that already passes is kept.
+
+Run the [offline demo](examples/recover/plan.json) from an empty scratch directory.
+
+```sh
+node /path/to/loop-watch/run-watch.js recover /path/to/loop-watch/examples/recover/plan.json --format json
+```
+
+For a real task, set `prompt`, `agent`, the JSONL-enabled `argv`, and the independent `verify` command. Use `{{prompt}}` as one agent argument. `{{suite}}` resolves to the plan directory and `{{workspace}}` resolves to the current working directory. The initial command should start a new headless session. An optional `recoveryArgv` can select a different configuration of the same agent for the retry.
+
+The retry uses the original task and concise guidance tied to the finding. `stopOn` selects the findings that can trigger recovery. `timeoutMs` limits the entire run, including verification and the retry. The verifier exits 0 for accepted output, 1 for incorrect or missing output, and 2 or higher if verification cannot finish. The command exits 0 for verified success, 2 for known failure, 1 for an inconclusive result, or 130 on cancellation.
+
+In a controlled OpenCode comparison, Loop Watch passed 8 of 12 trials. OpenCode Auto Resume passed 2 of 12 with either configuration. See the [comparison method and per-scenario results](docs/recovery-match.md).
+
 ## Guard a live run
 
 From a source checkout or the extracted package with Node.js 22 or newer, try the offline demo. The scripted agent repeats the same reads and the guard stops it partway through.

@@ -6,6 +6,7 @@ import { compareRuns, findingTitles, readRunReport } from "./run-compare.js"
 import { benchmark } from "./bench-run.js"
 import { readBenchConfig } from "./bench-config.js"
 import { guard } from "./run-guard.js"
+import { readRecoveryPlan, recover } from "./run-recover.js"
 import { evaluate } from "./run-evaluate.js"
 import { evidencePolicies } from "./run-diagnostics.js"
 import { detail, guardOutcome, htmlBenchmark, htmlComparison, htmlEvaluation, htmlGuard, htmlReport, noGuardEvents, textBenchmark, textComparison, textEvaluation } from "./run-report.js"
@@ -13,7 +14,7 @@ import { detail, guardOutcome, htmlBenchmark, htmlComparison, htmlEvaluation, ht
 const help = `Watch an agent's JSONL output in real time or inspect a saved run.
 Usage: loop-watch --agent <codex|opencode|claude> [--policy <standard|conservative>] [--format <text|json|html>] [--fail-on-warning] [file.jsonl]
 Reads stdin when no file is given. Warnings go to stderr. The report goes to stdout.
-Use guard --help for live runs, evaluate --help to score detection on labeled traces, compare --help for two runs, or bench --help for paired benchmarks.`
+Use guard --help for live runs, recover --help for a verified fresh retry, evaluate --help for labeled traces, compare --help for two runs, or bench --help for paired benchmarks.`
 
 const compareHelp = `Compare two Loop Watch JSON reports or two traces from the same agent.
 Usage: loop-watch compare <baseline> <candidate> [--agent <codex|opencode|claude>] [--format <text|json|html>]
@@ -35,6 +36,9 @@ Exit 2 on a policy finding, 124 on the time limit, or 130 on cancellation. Other
 Use --trace to save the original JSONL. The file must not exist.`
 const evaluateHelp = `Replay labeled JSONL traces under the standard and conservative policies.
 Usage: loop-watch evaluate manifest.json [--format <text|json|html>]`
+const recoverHelp = `Run a task and retry once after a confirmed loop if the output still fails verification.
+Usage: loop-watch recover plan.json [--format <text|json>]
+Use a plan with the task prompt, JSONL agent argv, and an independent verify command.`
 
 function printReport(report) {
   const { activity } = report
@@ -81,6 +85,7 @@ async function compareCommand(args) {
 
 async function main() {
   if (process.argv[2] === "guard") return guardCommand(process.argv.slice(3))
+  if (process.argv[2] === "recover") return recoverCommand(process.argv.slice(3))
   if (process.argv[2] === "evaluate") return evaluateCommand(process.argv.slice(3))
   if (process.argv[2] === "compare") return compareCommand(process.argv.slice(3))
   if (process.argv[2] === "bench") return benchCommand(process.argv.slice(3))
@@ -106,6 +111,48 @@ async function main() {
   else if (values.format === "html") console.log(htmlReport(report))
   else printReport(report)
   return values["fail-on-warning"] && report.findings.length > 0 ? 2 : 0
+}
+
+async function recoverCommand(args) {
+  const { values, positionals } = parseArgs({
+    args, allowPositionals: true,
+    options: { format: { type: "string", default: "text" }, help: { type: "boolean", short: "h" } },
+  })
+  if (values.help) {
+    console.log(recoverHelp)
+    return 0
+  }
+  if (positionals.length !== 1 || !["text", "json"].includes(values.format)) throw new Error(recoverHelp)
+  const plan = await readRecoveryPlan(positionals[0])
+  const controller = new AbortController()
+  const cancel = () => controller.abort()
+  process.on("SIGINT", cancel)
+  process.on("SIGTERM", cancel)
+  try {
+    const report = await recover(plan, {
+      signal: controller.signal,
+      onFinding(finding, stopped) {
+        if (stopped) console.error(`Loop Watch · Stopping agent · line ${finding.line} · ${detail(finding)}`)
+      },
+      onRetry(finding) {
+        console.error(`Loop Watch · Starting one recovery attempt · ${findingTitles[finding.kind]}`)
+      },
+    })
+    if (values.format === "json") console.log(JSON.stringify(report, null, 2))
+    else {
+      console.log(`Loop Watch recovery · ${report.outcome} · ${report.durationMs} ms`)
+      for (const [index, { execution, trigger, check }] of report.attempts.entries()) {
+        const evidence = trigger ? ` · ${findingTitles[trigger.kind]} at line ${trigger.line}` : ""
+        console.log(`Attempt ${index + 1} · ${execution.status}${evidence} · check ${check.verdict}`)
+      }
+    }
+    if (report.outcome === "canceled") return 130
+    if (report.outcome === "inconclusive") return 1
+    return report.outcome === "failed" ? 2 : 0
+  } finally {
+    process.off("SIGINT", cancel)
+    process.off("SIGTERM", cancel)
+  }
 }
 
 async function guardCommand(args) {

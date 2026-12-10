@@ -36,7 +36,8 @@ export async function runProcess(argv, { cwd, env, stdout, stderr, timeoutMs, si
     if (stderr) errors = await open(stderr, "wx")
     if (signal?.aborted) return { status: "canceled", exitCode: null, durationMs: 0 }
     const child = spawn(argv[0], argv.slice(1), {
-      cwd, env, stdio: ["ignore", output?.fd ?? "pipe", errors?.fd ?? "inherit"], detached: !windows, windowsHide: true,
+      cwd, env, stdio: ["ignore", output?.fd ?? (consumeStdout ? "pipe" : "ignore"), errors?.fd ?? "inherit"],
+      detached: !windows, windowsHide: true,
     })
     let status = "exited"
     let launchError

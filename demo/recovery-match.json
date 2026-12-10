@@ -1,0 +1,543 @@
+{
+  "opencode": "opencode v2.4.6",
+  "competitor": "1.2.14",
+  "budgetMs": 25000,
+  "scriptedProvider": true,
+  "repeat": 2,
+  "fastOptions": {
+    "chunkTimeoutMs": 1500,
+    "gracePeriodMs": 250,
+    "checkIntervalMs": 500,
+    "activeUserWindowMs": 0,
+    "quietCorrections": false,
+    "toolTextCheckDelayMs": 250
+  },
+  "summary": {
+    "plain": {
+      "verified": 2,
+      "trials": 12,
+      "requests": 220
+    },
+    "auto-resume": {
+      "verified": 2,
+      "trials": 12,
+      "requests": 219
+    },
+    "auto-resume-fast": {
+      "verified": 2,
+      "trials": 12,
+      "requests": 221
+    },
+    "loop-watch": {
+      "verified": 8,
+      "trials": 12,
+      "requests": 150
+    }
+  },
+  "trials": [
+    {
+      "task": "read-pair",
+      "system": "auto-resume",
+      "iteration": 1,
+      "verified": false,
+      "requests": 26,
+      "redirected": false,
+      "exitCode": 124,
+      "timedOut": true
+    },
+    {
+      "task": "read-pair",
+      "system": "auto-resume-fast",
+      "iteration": 1,
+      "verified": false,
+      "requests": 26,
+      "redirected": false,
+      "exitCode": 124,
+      "timedOut": true
+    },
+    {
+      "task": "read-pair",
+      "system": "loop-watch",
+      "iteration": 1,
+      "verified": true,
+      "requests": 13,
+      "redirected": true,
+      "exitCode": 0,
+      "timedOut": false,
+      "attempts": 2,
+      "outcome": "recovered"
+    },
+    {
+      "task": "read-pair",
+      "system": "plain",
+      "iteration": 1,
+      "verified": false,
+      "requests": 26,
+      "redirected": false,
+      "exitCode": 124,
+      "timedOut": true
+    },
+    {
+      "task": "read-four",
+      "system": "auto-resume",
+      "iteration": 1,
+      "verified": false,
+      "requests": 26,
+      "redirected": false,
+      "exitCode": 124,
+      "timedOut": true
+    },
+    {
+      "task": "read-four",
+      "system": "auto-resume-fast",
+      "iteration": 1,
+      "verified": false,
+      "requests": 26,
+      "redirected": false,
+      "exitCode": 124,
+      "timedOut": true
+    },
+    {
+      "task": "read-four",
+      "system": "loop-watch",
+      "iteration": 1,
+      "verified": true,
+      "requests": 19,
+      "redirected": true,
+      "exitCode": 0,
+      "timedOut": false,
+      "attempts": 2,
+      "outcome": "recovered"
+    },
+    {
+      "task": "read-four",
+      "system": "plain",
+      "iteration": 1,
+      "verified": false,
+      "requests": 26,
+      "redirected": false,
+      "exitCode": 124,
+      "timedOut": true
+    },
+    {
+      "task": "test-retry",
+      "system": "auto-resume",
+      "iteration": 1,
+      "verified": false,
+      "requests": 15,
+      "redirected": false,
+      "exitCode": 124,
+      "timedOut": true
+    },
+    {
+      "task": "test-retry",
+      "system": "auto-resume-fast",
+      "iteration": 1,
+      "verified": false,
+      "requests": 15,
+      "redirected": false,
+      "exitCode": 124,
+      "timedOut": true
+    },
+    {
+      "task": "test-retry",
+      "system": "loop-watch",
+      "iteration": 1,
+      "verified": true,
+      "requests": 9,
+      "redirected": true,
+      "exitCode": 0,
+      "timedOut": false,
+      "attempts": 2,
+      "outcome": "recovered"
+    },
+    {
+      "task": "test-retry",
+      "system": "plain",
+      "iteration": 1,
+      "verified": false,
+      "requests": 15,
+      "redirected": false,
+      "exitCode": 124,
+      "timedOut": true
+    },
+    {
+      "task": "healthy",
+      "system": "auto-resume",
+      "iteration": 1,
+      "verified": true,
+      "requests": 13,
+      "redirected": false,
+      "exitCode": 0,
+      "timedOut": false
+    },
+    {
+      "task": "healthy",
+      "system": "auto-resume-fast",
+      "iteration": 1,
+      "verified": true,
+      "requests": 13,
+      "redirected": false,
+      "exitCode": 0,
+      "timedOut": false
+    },
+    {
+      "task": "healthy",
+      "system": "loop-watch",
+      "iteration": 1,
+      "verified": true,
+      "requests": 13,
+      "redirected": false,
+      "exitCode": 0,
+      "timedOut": false,
+      "attempts": 1,
+      "outcome": "completed"
+    },
+    {
+      "task": "healthy",
+      "system": "plain",
+      "iteration": 1,
+      "verified": true,
+      "requests": 13,
+      "redirected": false,
+      "exitCode": 0,
+      "timedOut": false
+    },
+    {
+      "task": "premature-done",
+      "system": "auto-resume",
+      "iteration": 1,
+      "verified": false,
+      "requests": 2,
+      "redirected": false,
+      "exitCode": 124,
+      "timedOut": true
+    },
+    {
+      "task": "premature-done",
+      "system": "auto-resume-fast",
+      "iteration": 1,
+      "verified": false,
+      "requests": 2,
+      "redirected": false,
+      "exitCode": 124,
+      "timedOut": true
+    },
+    {
+      "task": "premature-done",
+      "system": "loop-watch",
+      "iteration": 1,
+      "verified": false,
+      "requests": 2,
+      "redirected": false,
+      "exitCode": 2,
+      "timedOut": false,
+      "attempts": 1,
+      "outcome": "failed"
+    },
+    {
+      "task": "premature-done",
+      "system": "plain",
+      "iteration": 1,
+      "verified": false,
+      "requests": 2,
+      "redirected": false,
+      "exitCode": 124,
+      "timedOut": true
+    },
+    {
+      "task": "unresponsive",
+      "system": "auto-resume",
+      "iteration": 1,
+      "verified": false,
+      "requests": 26,
+      "redirected": false,
+      "exitCode": 124,
+      "timedOut": true
+    },
+    {
+      "task": "unresponsive",
+      "system": "auto-resume-fast",
+      "iteration": 1,
+      "verified": false,
+      "requests": 26,
+      "redirected": false,
+      "exitCode": 124,
+      "timedOut": true
+    },
+    {
+      "task": "unresponsive",
+      "system": "loop-watch",
+      "iteration": 1,
+      "verified": false,
+      "requests": 19,
+      "redirected": false,
+      "exitCode": 2,
+      "timedOut": false,
+      "attempts": 2,
+      "outcome": "failed"
+    },
+    {
+      "task": "unresponsive",
+      "system": "plain",
+      "iteration": 1,
+      "verified": false,
+      "requests": 26,
+      "redirected": false,
+      "exitCode": 124,
+      "timedOut": true
+    },
+    {
+      "task": "read-pair",
+      "system": "auto-resume-fast",
+      "iteration": 2,
+      "verified": false,
+      "requests": 26,
+      "redirected": false,
+      "exitCode": 124,
+      "timedOut": true
+    },
+    {
+      "task": "read-pair",
+      "system": "loop-watch",
+      "iteration": 2,
+      "verified": true,
+      "requests": 13,
+      "redirected": true,
+      "exitCode": 0,
+      "timedOut": false,
+      "attempts": 2,
+      "outcome": "recovered"
+    },
+    {
+      "task": "read-pair",
+      "system": "plain",
+      "iteration": 2,
+      "verified": false,
+      "requests": 26,
+      "redirected": false,
+      "exitCode": 124,
+      "timedOut": true
+    },
+    {
+      "task": "read-pair",
+      "system": "auto-resume",
+      "iteration": 2,
+      "verified": false,
+      "requests": 26,
+      "redirected": false,
+      "exitCode": 124,
+      "timedOut": true
+    },
+    {
+      "task": "read-four",
+      "system": "auto-resume-fast",
+      "iteration": 2,
+      "verified": false,
+      "requests": 26,
+      "redirected": false,
+      "exitCode": 124,
+      "timedOut": true
+    },
+    {
+      "task": "read-four",
+      "system": "loop-watch",
+      "iteration": 2,
+      "verified": true,
+      "requests": 19,
+      "redirected": true,
+      "exitCode": 0,
+      "timedOut": false,
+      "attempts": 2,
+      "outcome": "recovered"
+    },
+    {
+      "task": "read-four",
+      "system": "plain",
+      "iteration": 2,
+      "verified": false,
+      "requests": 26,
+      "redirected": false,
+      "exitCode": 124,
+      "timedOut": true
+    },
+    {
+      "task": "read-four",
+      "system": "auto-resume",
+      "iteration": 2,
+      "verified": false,
+      "requests": 26,
+      "redirected": false,
+      "exitCode": 124,
+      "timedOut": true
+    },
+    {
+      "task": "test-retry",
+      "system": "auto-resume-fast",
+      "iteration": 2,
+      "verified": false,
+      "requests": 20,
+      "redirected": false,
+      "exitCode": 124,
+      "timedOut": true
+    },
+    {
+      "task": "test-retry",
+      "system": "loop-watch",
+      "iteration": 2,
+      "verified": true,
+      "requests": 9,
+      "redirected": true,
+      "exitCode": 0,
+      "timedOut": false,
+      "attempts": 2,
+      "outcome": "recovered"
+    },
+    {
+      "task": "test-retry",
+      "system": "plain",
+      "iteration": 2,
+      "verified": false,
+      "requests": 19,
+      "redirected": false,
+      "exitCode": 124,
+      "timedOut": true
+    },
+    {
+      "task": "test-retry",
+      "system": "auto-resume",
+      "iteration": 2,
+      "verified": false,
+      "requests": 18,
+      "redirected": false,
+      "exitCode": 124,
+      "timedOut": true
+    },
+    {
+      "task": "healthy",
+      "system": "auto-resume-fast",
+      "iteration": 2,
+      "verified": true,
+      "requests": 13,
+      "redirected": false,
+      "exitCode": 0,
+      "timedOut": false
+    },
+    {
+      "task": "healthy",
+      "system": "loop-watch",
+      "iteration": 2,
+      "verified": true,
+      "requests": 13,
+      "redirected": false,
+      "exitCode": 0,
+      "timedOut": false,
+      "attempts": 1,
+      "outcome": "completed"
+    },
+    {
+      "task": "healthy",
+      "system": "plain",
+      "iteration": 2,
+      "verified": true,
+      "requests": 13,
+      "redirected": false,
+      "exitCode": 0,
+      "timedOut": false
+    },
+    {
+      "task": "healthy",
+      "system": "auto-resume",
+      "iteration": 2,
+      "verified": true,
+      "requests": 13,
+      "redirected": false,
+      "exitCode": 0,
+      "timedOut": false
+    },
+    {
+      "task": "premature-done",
+      "system": "auto-resume-fast",
+      "iteration": 2,
+      "verified": false,
+      "requests": 2,
+      "redirected": false,
+      "exitCode": 124,
+      "timedOut": true
+    },
+    {
+      "task": "premature-done",
+      "system": "loop-watch",
+      "iteration": 2,
+      "verified": false,
+      "requests": 2,
+      "redirected": false,
+      "exitCode": 2,
+      "timedOut": false,
+      "attempts": 1,
+      "outcome": "failed"
+    },
+    {
+      "task": "premature-done",
+      "system": "plain",
+      "iteration": 2,
+      "verified": false,
+      "requests": 2,
+      "redirected": false,
+      "exitCode": 124,
+      "timedOut": true
+    },
+    {
+      "task": "premature-done",
+      "system": "auto-resume",
+      "iteration": 2,
+      "verified": false,
+      "requests": 2,
+      "redirected": false,
+      "exitCode": 124,
+      "timedOut": true
+    },
+    {
+      "task": "unresponsive",
+      "system": "auto-resume-fast",
+      "iteration": 2,
+      "verified": false,
+      "requests": 26,
+      "redirected": false,
+      "exitCode": 124,
+      "timedOut": true
+    },
+    {
+      "task": "unresponsive",
+      "system": "loop-watch",
+      "iteration": 2,
+      "verified": false,
+      "requests": 19,
+      "redirected": false,
+      "exitCode": 2,
+      "timedOut": false,
+      "attempts": 2,
+      "outcome": "failed"
+    },
+    {
+      "task": "unresponsive",
+      "system": "plain",
+      "iteration": 2,
+      "verified": false,
+      "requests": 26,
+      "redirected": false,
+      "exitCode": 124,
+      "timedOut": true
+    },
+    {
+      "task": "unresponsive",
+      "system": "auto-resume",
+      "iteration": 2,
+      "verified": false,
+      "requests": 26,
+      "redirected": false,
+      "exitCode": 124,
+      "timedOut": true
+    }
+  ]
+}
