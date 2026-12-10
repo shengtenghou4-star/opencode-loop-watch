@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Scripted loopback provider for the OpenCode #68563 regression fixture."""
 
-from contextlib import closing
+from contextlib import closing, suppress
 import json
+import os
 import re
 import sqlite3
 from http.server import BaseHTTPRequestHandler
@@ -19,9 +20,10 @@ SUMMARY = (
 
 
 class ScriptedProvider:
-    def __init__(self, project, mode):
+    def __init__(self, project, mode, summary_limit=3):
         self.project = project
         self.mode = mode
+        self.summary_limit = summary_limit
         self.events = []
         self.next_file = 0
         self.summaries = 0
@@ -45,9 +47,9 @@ class ScriptedProvider:
             self.cycles += 1
             self.next_file = 0
             self.events.append({"kind": "checkpoint_applied", "number": checkpoint})
-        if self.cycles >= 3:
+        if self.cycles >= self.summary_limit:
             self.events.append({"kind": "fixture_stop"})
-            return {"content": "Fixture stopped after three summaries."}, "stop", 10000
+            return {"content": "Fixture reached its summary limit."}, "stop", 10000
         if self.next_file < len(FIXTURES):
             name = FIXTURES[self.next_file]
             self.next_file += 1
@@ -93,11 +95,12 @@ def handler_for(provider):
             )
             payload = "".join(f"data: {json.dumps(part)}\n\n" for part in chunks) + "data: [DONE]\n\n"
             data = payload.encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
+            with suppress(BrokenPipeError, ConnectionResetError):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
 
     return Handler
 
@@ -124,6 +127,24 @@ def configuration(server, window, mode):
         config["shell"] = "pwsh"
         config["permissions"].append({"action": "shell", "resource": "*", "effect": "allow"})
     return config
+
+
+def opencode_env(scratch, config):
+    allowed = {"PATH", "PATHEXT", "COMSPEC", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "USERPROFILE", "SYSTEMDRIVE"}
+    env = {name: value for name, value in os.environ.items() if name.upper() in allowed}
+    for name in ("CONFIG", "DATA", "CACHE", "STATE"):
+        directory = scratch / name.lower()
+        directory.mkdir()
+        env[f"XDG_{name}_HOME"] = str(directory)
+    config["plugins"] = ["-opencode.provider.azure"]
+    env.update(
+        OPENCODE_CONFIG_DIR=str(scratch / "config"),
+        OPENCODE_CONFIG_CONTENT=json.dumps(config),
+        OPENCODE_DISABLE_MODELS_FETCH="1",
+        OPENCODE_DISABLE_AUTOUPDATE="1",
+        OPENCODE_DISABLE_CLAUDE_CODE="1",
+    )
+    return env
 
 
 def session_counts(scratch):

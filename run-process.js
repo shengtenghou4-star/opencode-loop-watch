@@ -1,0 +1,88 @@
+import { spawn } from "node:child_process"
+import { open } from "node:fs/promises"
+import { join } from "node:path"
+import { performance } from "node:perf_hooks"
+
+const windows = process.platform === "win32"
+
+function stopTree(child) {
+  if (!child.pid || child.exitCode !== null || child.signalCode !== null) return
+  if (windows) {
+    const systemRoot = process.env.SystemRoot
+    if (!systemRoot) {
+      child.kill("SIGKILL")
+      return
+    }
+    const killer = spawn(join(systemRoot, "System32", "taskkill.exe"), ["/PID", String(child.pid), "/T", "/F"], {
+      stdio: "ignore", windowsHide: true,
+    })
+    killer.once("error", () => child.kill("SIGKILL"))
+    killer.once("exit", (code) => { if (code !== 0) child.kill("SIGKILL") })
+  } else {
+    try {
+      process.kill(-child.pid, "SIGKILL")
+    } catch (error) {
+      if (error.code !== "ESRCH") child.kill("SIGKILL")
+    }
+  }
+}
+
+export async function runProcess(argv, { cwd, env, stdout, stderr, timeoutMs, signal, consumeStdout }) {
+  const started = performance.now()
+  let output
+  let errors
+  try {
+    if (stdout) output = await open(stdout, "wx")
+    if (stderr) errors = await open(stderr, "wx")
+    if (signal?.aborted) return { status: "canceled", exitCode: null, durationMs: 0 }
+    const child = spawn(argv[0], argv.slice(1), {
+      cwd, env, stdio: ["ignore", output?.fd ?? "pipe", errors?.fd ?? "inherit"], detached: !windows, windowsHide: true,
+    })
+    let status = "exited"
+    let launchError
+    let closed = false
+    const stop = (reason) => {
+      if (closed || status !== "exited" || !child.pid) return false
+      if (child.exitCode !== null || child.signalCode !== null) {
+        if (reason === "stopped") return false
+        child.stdout?.destroy()
+      } else {
+        stopTree(child)
+      }
+      status = reason
+      return true
+    }
+    const abort = () => stop("canceled")
+    const timeout = timeoutMs == null ? undefined : setTimeout(() => stop("timed-out"), timeoutMs)
+    signal?.addEventListener("abort", abort, { once: true })
+    const finished = new Promise((resolve) => {
+      child.once("error", (error) => {
+        status = "launch-error"
+        launchError = error.code
+      })
+      child.once("close", (code, childSignal) => {
+        closed = true
+        clearTimeout(timeout)
+        signal?.removeEventListener("abort", abort)
+        resolve({
+          status: childSignal && status === "exited" ? "terminated" : status,
+          exitCode: code, durationMs: Math.round(performance.now() - started),
+          ...(launchError ? { errorCode: launchError } : {}),
+        })
+      })
+    })
+    try {
+      const consumed = consumeStdout?.(child.stdout, () => stop("stopped"))
+      const [result] = await Promise.all([finished, consumed])
+      return result
+    } catch (error) {
+      stop("output-error")
+      child.stdout?.destroy()
+      const result = await finished
+      if (error.code === "ERR_STREAM_PREMATURE_CLOSE" && ["timed-out", "canceled"].includes(result.status)) return result
+      throw error
+    }
+  } finally {
+    await Promise.all([output?.close(), errors?.close()])
+  }
+}

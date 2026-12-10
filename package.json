@@ -1,7 +1,7 @@
 {
   "name": "opencode-loop-watch",
-  "version": "0.6.0-beta.1",
-  "description": "Paired benchmarks, regression checks, and run diagnostics for Codex, OpenCode, and Claude Code.",
+  "version": "0.7.0-beta.1",
+  "description": "Stop stuck coding agents, diagnose live runs, and benchmark Codex, OpenCode, and Claude Code.",
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -18,9 +18,9 @@
   "files": [
     "tui.js", "read-loop.js", "shell-read.js", "install.js",
     "run-watch.js", "run-input.js", "run-events.js", "run-claude.js", "run-diagnostics.js", "run-report.js", "run-compare.js",
-    "bench-config.js", "bench-process.js", "bench-run.js", "examples/bench",
+    "run-process.js", "run-guard.js", "bench-config.js", "bench-run.js", "examples/bench", "examples/guard",
     "demo/loop-watch.gif", "demo/run-report.html", "demo/run-report.png", "demo/comparison.html", "demo/comparison.png",
-    "demo/claude-report.html", "demo/benchmark.html", "demo/benchmark.png"
+    "demo/claude-report.html", "demo/benchmark.html", "demo/benchmark.png", "demo/guard.html"
   ],
   "keywords": ["codex", "opencode", "claude-code", "opencode-plugin", "coding-agent", "benchmark", "context-compaction"],
   "scripts": {

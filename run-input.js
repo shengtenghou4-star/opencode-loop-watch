@@ -7,6 +7,12 @@ export const agents = Object.keys(agentLabels)
 
 export async function inspectRun(agent, path, onFinding) {
   const input = path ? createReadStream(path, { encoding: "utf8" }) : process.stdin
+  const report = await scanEvents(agent, input, onFinding)
+  if (!report.activity.events) throw new Error(`No supported ${agent} events found. Check the selected agent and its JSONL output flag.`)
+  return report
+}
+
+export async function scanEvents(agent, input, onFinding) {
   const lines = createInterface({ input, crlfDelay: Infinity })
   const diagnostics = createRunDiagnostics(agent)
   let ignoredLines = 0
@@ -27,7 +33,5 @@ export async function inspectRun(agent, path, onFinding) {
     }
     for (const finding of diagnostics.observe(raw, line)) onFinding?.(finding)
   }
-  const report = { ...diagnostics.report(), ignoredLines }
-  if (!report.activity.events) throw new Error(`No supported ${agent} events found. Check the selected agent and its JSONL output flag.`)
-  return report
+  return { ...diagnostics.report(), ignoredLines }
 }

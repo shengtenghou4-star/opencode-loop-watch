@@ -42,18 +42,43 @@ const usageCoverage = {
   claude: "Token counts come from Claude Code's result events.",
 }
 
-export function htmlReport(report) {
+function htmlActivity(report) {
   const { activity, findings, usage } = report
   const overview = [["File reads", activity.fileReads], ["File change events", activity.fileChanges], ["Commands", activity.commands]]
   if (usage) overview.push(["Observed input tokens", usage.input])
   const metrics = overview.map(([label, count]) => `<div><strong>${count.toLocaleString("en-US")}</strong><span>${label}</span></div>`).join("\n")
   const timeline = findings.map((finding) => `<li><span class="line">Line ${escape(finding.line)}</span><div><h3>${findingTitles[finding.kind]}</h3><p>${escape(detail(finding))}</p></div></li>`).join("\n")
-  const usageLabel = usageCoverage[report.agent]
-  return page(`Loop Watch · ${report.agent} run report`, `
-<header><h1>Loop Watch run report</h1><p>${agentLabels[report.agent]} · ${escape(statusLabels[report.status] ?? report.status)}</p></header>
+  return `
 <section class="metrics" aria-label="Run activity">${metrics}</section>
 <section><h2>${findings.length} ${findings.length === 1 ? "finding" : "findings"}</h2>${timeline ? `<ol class="timeline">${timeline}</ol>` : '<p class="empty">No monitored patterns detected.</p>'}</section>
-<footer><p>${usage ? escape(usageLabel) + " " : ""}Prompts, paths, command arguments, and tool output are excluded.</p></footer>`)
+<footer><p>${usage ? escape(usageCoverage[report.agent]) + " " : ""}Prompts, paths, command arguments, and tool output are excluded.</p></footer>`
+}
+
+export function htmlReport(report) {
+  return page(`Loop Watch · ${report.agent} run report`, `
+<header><h1>Loop Watch run report</h1><p>${agentLabels[report.agent]} · ${escape(statusLabels[report.status] ?? report.status)}</p></header>
+${htmlActivity(report)}`)
+}
+
+export const noGuardEvents = "No supported events received. Check the agent's JSONL output flag."
+
+export function guardOutcome({ execution, trigger, policy }) {
+  const { status, exitCode, errorCode } = execution
+  switch (status) {
+    case "stopped": return `Stopped at line ${trigger.line} · ${findingTitles[trigger.kind]}`
+    case "timed-out": return `Stopped after the ${number(policy.timeoutMs)} ms time limit`
+    case "canceled": return "Canceled by a signal"
+    case "launch-error": return `Could not start the agent${errorCode ? ` (${errorCode})` : ""}`
+    case "terminated": return "Agent terminated by a signal"
+    default: return `Agent exited with code ${exitCode}`
+  }
+}
+
+export function htmlGuard(report) {
+  const { diagnostics, execution } = report
+  return page("Loop Watch guard report", `
+<header><h1>Loop Watch guard report</h1><p>${agentLabels[report.agent]} · ${escape(guardOutcome(report))} · ${number(execution.durationMs)} ms</p></header>
+${diagnostics ? htmlActivity(diagnostics) : `<p class="empty">${noGuardEvents}</p>`}`)
 }
 
 function number(value) {

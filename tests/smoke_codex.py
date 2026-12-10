@@ -4,6 +4,7 @@ import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+from shutil import copyfile
 import subprocess
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -45,12 +46,12 @@ class Handler(BaseHTTPRequestHandler):
         ]
         self.send("text/event-stream", "".join(f"data: {json.dumps(event)}\n\n" for event in events).encode())
 
-def run(codex, output):
+def run(codex, output, guard):
     with TemporaryDirectory(prefix="loop-watch-codex-") as tmp:
         project = Path(tmp)
         with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
             Thread(target=server.serve_forever, daemon=True).start()
-            command = ["node", str(codex)] if codex.suffix == ".js" else [str(codex)]
+            executable = ["node", str(codex)] if codex.suffix == ".js" else [str(codex)]
             settings = {
                 "model_provider": "loop_fixture",
                 "model_providers.loop_fixture.name": "Loop Watch fixture",
@@ -58,20 +59,35 @@ def run(codex, output):
                 "model_providers.loop_fixture.wire_api": "responses",
             }
             config = [arg for name, value in settings.items() for arg in ("-c", f"{name}={json.dumps(value)}")]
+            command = [*executable, "exec", "--json", "--ignore-user-config", "--ephemeral", "--skip-git-repo-check",
+                       "--sandbox", "read-only", "--cd", str(project), "--model", "fixture-model", *config,
+                       "Run the fixture operations."]
+            guard_trace = project / "guard.jsonl"
+            if guard:
+                command = ["node", str(PROJECT / "run-watch.js"), "guard", "--agent", "codex",
+                           "--stop-on", "repeated-launch-failure", "--timeout-ms", "45000",
+                           "--format", "json", "--trace", str(guard_trace), "--", *command]
             try:
                 result = subprocess.run(
-                    [*command, "exec", "--json", "--ignore-user-config", "--ephemeral", "--skip-git-repo-check",
-                     "--sandbox", "read-only", "--cd", str(project), "--model", "fixture-model", *config,
-                     "Run the fixture operations."],
-                    capture_output=True, encoding="utf-8", errors="replace", timeout=55,
+                    command, cwd=project, capture_output=True, encoding="utf-8", errors="replace", timeout=55,
                 )
             finally:
                 server.shutdown()
 
         trace = output / "control.jsonl"
-        trace.write_text(result.stdout, encoding="utf-8")
+        if guard:
+            copyfile(guard_trace, trace)
+        else:
+            trace.write_text(result.stdout, encoding="utf-8")
         (output / "control.stderr.txt").write_text(result.stderr, encoding="utf-8")
         result.check_returncode()
+        if guard:
+            outcome = json.loads(result.stdout)
+            (output / "control.guard.json").write_text(result.stdout, encoding="utf-8")
+            assert outcome["execution"]["status"] == "exited" and outcome["trigger"] is None, outcome
+            assert outcome["diagnostics"]["status"] == "completed" and not outcome["diagnostics"]["findings"], outcome
+            print(result.stdout)
+            return
         rendered = subprocess.run(
             ["node", str(PROJECT / "run-watch.js"), "--agent", "codex", "--format", "json", str(trace)],
             capture_output=True, encoding="utf-8", check=True,
@@ -85,7 +101,9 @@ def run(codex, output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("codex", type=Path, help="Codex binary or the npm CLI's codex.js entrypoint")
-    parser.add_argument("--output", type=Path, default=Path("results/codex-smoke"))
+    parser.add_argument("--guard", action="store_true", help="Check that the live guard allows a clean run to complete")
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    args.output.mkdir(parents=True, exist_ok=True)
-    run(args.codex.resolve(strict=True), args.output.resolve())
+    output = args.output or Path("results/codex-guard" if args.guard else "results/codex-smoke")
+    output.mkdir(parents=True, exist_ok=True)
+    run(args.codex.resolve(strict=True), output.resolve(), args.guard)

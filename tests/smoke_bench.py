@@ -3,14 +3,13 @@
 import argparse
 from http.server import ThreadingHTTPServer
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
 
-from fixture import FIXTURES, MODEL, RESULT, ScriptedProvider, configuration, handler_for, session_counts
+from fixture import FIXTURES, MODEL, RESULT, ScriptedProvider, configuration, handler_for, opencode_env, session_counts
 
 
 PROJECT = Path(__file__).resolve().parents[1]
@@ -49,21 +48,7 @@ def agent_run(binary, window, prompt):
         scratch = Path(scratch)
         with ThreadingHTTPServer(("127.0.0.1", 0), handler_for(provider)) as server:
             Thread(target=server.serve_forever, daemon=True).start()
-            allowed = {"PATH", "PATHEXT", "COMSPEC", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "USERPROFILE", "SYSTEMDRIVE"}
-            env = {name: value for name, value in os.environ.items() if name.upper() in allowed}
-            for name in ("CONFIG", "DATA", "CACHE", "STATE"):
-                directory = scratch / name.lower()
-                directory.mkdir()
-                env[f"XDG_{name}_HOME"] = str(directory)
-            cfg = configuration(server, window, "builtin")
-            cfg["plugins"] = ["-opencode.provider.azure"]
-            env.update(
-                OPENCODE_CONFIG_DIR=str(scratch / "config"),
-                OPENCODE_CONFIG_CONTENT=json.dumps(cfg),
-                OPENCODE_DISABLE_MODELS_FETCH="1",
-                OPENCODE_DISABLE_AUTOUPDATE="1",
-                OPENCODE_DISABLE_CLAUDE_CODE="1",
-            )
+            env = opencode_env(scratch, configuration(server, window, "builtin"))
             try:
                 result = subprocess.run(
                     [binary, "run", "--standalone", "--format", "json", "--model", f"fixture/{MODEL}", prompt],

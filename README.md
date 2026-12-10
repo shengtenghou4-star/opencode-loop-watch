@@ -1,12 +1,48 @@
 # Loop Watch
 
-Run the same coding tasks before and after changing an agent, model, or prompt. Loop Watch runs independent checks on the output, diagnoses stalls in Codex, OpenCode, and Claude Code traces, and can fail CI when a previously passing task regresses.
+Catch loops while Codex, OpenCode, or Claude Code is still running. Loop Watch shows the evidence, can stop a stuck process on a selected finding, and runs paired benchmarks to check whether agent or model changes break tasks.
+
+## Guard a live run
+
+From a source checkout or the extracted package with Node.js 22 or newer, try the offline demo. The scripted agent repeats the same reads and the guard stops it partway through.
+
+```sh
+node run-watch.js guard --agent opencode --stop-on repeated-file-reads -- node examples/guard/scripted-agent.js loop
+```
+
+Wrap an existing headless command by putting it after `--`. Use the agent's JSONL output flag.
+
+```sh
+loop-watch guard --agent opencode --stop-on repeated-file-reads -- opencode run --format json "your task"
+loop-watch guard --agent codex --timeout-ms 600000 -- codex exec --json "your task"
+loop-watch guard --agent claude --stop-on repeated-test-failure -- claude -p "your task" --output-format stream-json --verbose
+```
+
+The default policy reports findings on stderr as they happen. Repeat `--stop-on` to stop the launched process tree on any selected finding. Use `--timeout-ms` to set a wall-clock limit. Changes already made by the agent stay in the workspace. Invoke npm shims on Windows through their underlying executable or `node` entry point.
+
+| Exit code | Result |
+| --- | --- |
+| 2 | The guard stopped the run on a selected finding. |
+| 124 | The run exceeded the configured time limit. |
+| 130 | The run was canceled. |
+
+Other runs preserve the agent's exit code when available. If the agent exits successfully without sending valid events, the guard exits 1. Reports go to stdout in text, JSON, or standalone HTML. In JSON, `execution.status` and `trigger` distinguish an enforced stop from the agent returning the same exit code. Add `--trace run.jsonl` to save the received bytes to a new local file for replay. The trace may include prompts and tool output.
+
+The [guard report](demo/guard.html) comes from OpenCode v2.4.6 on the same repeated-read fixture as [issue #68563](https://github.com/anomalyco/opencode/issues/68563). At 64K context, enabling the guard reduced completed reads from 18 to 9 and local provider requests from 26 to 14 in this run. The 96K control completed and wrote the expected file. The fixture scripts model responses. OpenCode executes the tool calls and compactions.
+
+Reproduce the OpenCode runs, check that Claude Code stops on the third identical test failure, or check a clean Codex run with scripted providers.
+
+```sh
+python tests/smoke_guard.py /path/to/opencode
+python tests/smoke_claude.py /path/to/claude --guard
+python tests/smoke_codex.py /path/to/codex --guard
+```
+
+## Run a benchmark
 
 ![OpenCode benchmark with two tasks and four paired trials. The baseline passes two checks and the candidate passes four.](demo/benchmark.png)
 
 The [OpenCode benchmark report](demo/benchmark.html) compares 64K and 96K context on OpenCode v2.4.6. Both settings repair a signed-sum function in both trials. The 64K runs for the other task each make nine reads across three compactions and leave the required output missing. Both 96K runs read each of the three files once and write the expected output. A local scripted provider supplies model responses and token counts. OpenCode executes the tools, and separate commands verify both tasks.
-
-## Run a benchmark
 
 With Node.js 22 or newer, run the bundled example from a source checkout or the extracted package. The demo runs without model credentials or network access.
 
@@ -52,7 +88,7 @@ The [comparison example](demo/comparison.html) uses the same OpenCode task at 64
 
 ## Run diagnostics
 
-The [v0.3.0 Beta release](https://github.com/shengtenghou4-star/opencode-loop-watch/releases/tag/v0.3.0-beta.1) supports Codex and OpenCode diagnostics. Use the current source checkout for Claude Code, run comparisons, and paired benchmarks. See an [example run report](demo/run-report.html) from an OpenCode headless session with a scripted provider.
+The [v0.3.0 Beta release](https://github.com/shengtenghou4-star/opencode-loop-watch/releases/tag/v0.3.0-beta.1) supports Codex and OpenCode diagnostics. Use the current source checkout for Claude Code, the live guard, run comparisons, and paired benchmarks. See an [example run report](demo/run-report.html) from an OpenCode headless session with a scripted provider.
 
 ```sh
 npm exec --offline --yes --package="/path/to/opencode-loop-watch-0.3.0-beta.1.tgz" -- loop-watch --agent opencode run.jsonl

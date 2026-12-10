@@ -1,0 +1,37 @@
+import { open } from "node:fs/promises"
+import { Readable } from "node:stream"
+import { scanEvents } from "./run-input.js"
+import { runProcess } from "./run-process.js"
+
+async function* record(source, file) {
+  for await (const chunk of source) {
+    await file.writeFile(chunk)
+    yield chunk
+  }
+}
+
+export async function guard(argv, { agent, stopOn, timeoutMs, trace, signal, onFinding }) {
+  const file = trace === undefined ? null : await open(trace, "wx", 0o600)
+  let diagnostics
+  let trigger
+  try {
+    const execution = await runProcess(argv, {
+      timeoutMs, signal,
+      async consumeStdout(source, stop) {
+        const input = file ? Readable.from(record(source, file), { objectMode: false }) : source
+        diagnostics = await scanEvents(agent, input, (finding) => {
+          const stopped = !trigger && stopOn.includes(finding.kind) && stop()
+          if (stopped) trigger = finding
+          onFinding?.(finding, stopped)
+        })
+      },
+    })
+    return {
+      reportType: "loop-watch-guard", version: 1, agent,
+      policy: { stopOn, timeoutMs: timeoutMs ?? null }, execution, trigger: trigger ?? null,
+      diagnostics: diagnostics?.activity.events ? diagnostics : null,
+    }
+  } finally {
+    await file?.close()
+  }
+}

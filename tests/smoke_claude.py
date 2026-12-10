@@ -1,6 +1,7 @@
 """Capture real Claude Code JSONL with a scripted loopback model provider."""
 
 import argparse
+from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -54,16 +55,17 @@ def handler_for(turns):
                 {"type": "message_stop"},
             ])
             data = "".join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in events).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
+            with suppress(BrokenPipeError, ConnectionResetError):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
 
     return Handler
 
 
-def capture(cli, output, looping):
+def capture(cli, output, looping, guard):
     case = "loop" if looping else "control"
     with TemporaryDirectory(prefix="loop-watch-claude-") as tmp:
         scratch = Path(tmp)
@@ -80,7 +82,8 @@ def capture(cli, output, looping):
         repeats = 3 if looping else 1
         reads = [("Read", {"file_path": str(file)}) for file in files]
         test = [("Bash", {"command": "node --test fixture.test.cjs", "description": "Run the fixture test"})]
-        turns = [reads] * repeats + [test] * repeats
+        test_attempts = 6 if guard and looping else repeats
+        turns = [reads] * repeats + [test] * test_attempts
 
         inherited = {"PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "TEMP", "TMP", "USERPROFILE",
                      "APPDATA", "LOCALAPPDATA"}
@@ -94,21 +97,44 @@ def capture(cli, output, looping):
             Thread(target=server.serve_forever, daemon=True).start()
             env.update(ANTHROPIC_BASE_URL=f"http://127.0.0.1:{server.server_port}", ANTHROPIC_API_KEY="loop-watch-fixture",
                        CLAUDE_CONFIG_DIR=str(scratch / "config"), CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1")
+            command = [
+                str(cli), "-p", "Run the fixture operations.", "--bare", "--restricted", "--model", MODEL,
+                "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--strict-mcp-config",
+                "--tools", "Read,Bash", "--allowedTools", "Read,Bash(node --test *)", "--permission-mode", "dontAsk",
+            ]
+            trace = scratch / "guard.jsonl"
+            if guard:
+                command = ["node", str(PROJECT / "run-watch.js"), "guard", "--agent", "claude",
+                           "--stop-on", "repeated-test-failure", "--timeout-ms", "40000",
+                           "--format", "json", "--trace", str(trace), "--", *command]
             try:
                 result = subprocess.run(
-                    [str(cli), "-p", "Run the fixture operations.", "--bare", "--restricted", "--model", MODEL,
-                     "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--strict-mcp-config",
-                     "--tools", "Read,Bash", "--allowedTools", "Read,Bash(node --test *)", "--permission-mode", "dontAsk"],
+                    command,
                     env=env, cwd=project, capture_output=True, encoding="utf-8", errors="replace", timeout=45,
                 )
             finally:
                 server.shutdown()
-        trace = output / f"{case}.jsonl"
-        trace.write_text(result.stdout, encoding="utf-8")
+        target = output / f"{case}.jsonl"
+        if guard:
+            shutil.copyfile(trace, target)
+        else:
+            target.write_text(result.stdout, encoding="utf-8")
         (output / f"{case}.stderr.txt").write_text(result.stderr, encoding="utf-8")
+        if guard:
+            (output / f"{case}.guard.json").write_text(result.stdout, encoding="utf-8")
+            outcome = json.loads(result.stdout)
+            assert result.returncode == (2 if looping else 0), outcome
+            assert outcome["execution"]["status"] == ("stopped" if looping else "exited"), outcome
+            if looping:
+                assert outcome["trigger"]["kind"] == "repeated-test-failure", outcome
+                assert 3 <= outcome["diagnostics"]["activity"]["failedTests"] < test_attempts, outcome
+            else:
+                assert outcome["trigger"] is None and not outcome["diagnostics"]["findings"], outcome
+            print(result.stdout)
+            return
         result.check_returncode()
         analyzed = subprocess.check_output(
-            ["node", str(PROJECT / "run-watch.js"), "--agent", "claude", "--format", "json", str(trace)],
+            ["node", str(PROJECT / "run-watch.js"), "--agent", "claude", "--format", "json", str(target)],
             text=True, encoding="utf-8",
         )
         (output / f"{case}.report.json").write_text(analyzed, encoding="utf-8")
@@ -124,8 +150,10 @@ def capture(cli, output, looping):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("claude", type=Path)
-    parser.add_argument("--output", type=Path, default=Path("results/claude-smoke"))
+    parser.add_argument("--guard", action="store_true", help="Stop the agent on the third matching test failure")
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    args.output.mkdir(parents=True, exist_ok=True)
+    output = args.output or Path("results/claude-guard" if args.guard else "results/claude-smoke")
+    output.mkdir(parents=True, exist_ok=True)
     for looping in (True, False):
-        capture(args.claude.resolve(strict=True), args.output.resolve(), looping)
+        capture(args.claude.resolve(strict=True), output.resolve(), looping, args.guard)

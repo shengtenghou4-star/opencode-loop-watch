@@ -95,7 +95,7 @@ def run(binary, window, output, package_dir, mode):
                 return "".join(chunk for _, chunk in frames)
 
             narrow = window == 65536
-            final_text = "Fixture stopped after three summaries." if narrow else "Wrote result.txt."
+            final_text = "Fixture reached its summary limit." if narrow else "Wrote result.txt."
             try:
                 wait_for(lambda: "Ask anything" in terminal(), process, "show the prompt")
                 process.write(PROMPT + "\r")

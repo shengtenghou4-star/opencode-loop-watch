@@ -2,7 +2,7 @@ import { cp, copyFile, lstat, mkdir, mkdtemp, realpath, rm } from "node:fs/promi
 import { tmpdir } from "node:os"
 import { basename, join, resolve } from "node:path"
 import { expandArguments } from "./bench-config.js"
-import { runProcess } from "./bench-process.js"
+import { runProcess } from "./run-process.js"
 import { inspectRun } from "./run-input.js"
 
 async function copyFixture(source, workspace) {

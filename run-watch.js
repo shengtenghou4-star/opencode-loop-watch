@@ -2,15 +2,16 @@
 import { parseArgs } from "node:util"
 import { resolve } from "node:path"
 import { agents, inspectRun } from "./run-input.js"
-import { compareRuns, readRunReport } from "./run-compare.js"
+import { compareRuns, findingTitles, readRunReport } from "./run-compare.js"
 import { benchmark } from "./bench-run.js"
 import { readBenchConfig } from "./bench-config.js"
-import { detail, htmlBenchmark, htmlComparison, htmlReport, textBenchmark, textComparison } from "./run-report.js"
+import { guard } from "./run-guard.js"
+import { detail, guardOutcome, htmlBenchmark, htmlComparison, htmlGuard, htmlReport, noGuardEvents, textBenchmark, textComparison } from "./run-report.js"
 
 const help = `Watch an agent's JSONL output in real time or inspect a saved run.
 Usage: loop-watch --agent <codex|opencode|claude> [--format <text|json|html>] [--fail-on-warning] [file.jsonl]
 Reads stdin when no file is given. Warnings go to stderr. The report goes to stdout.
-Use loop-watch compare --help to compare two runs, or loop-watch bench --help to run a paired benchmark.`
+Use loop-watch guard --help to supervise a live run, loop-watch compare --help to compare two runs, or loop-watch bench --help to run a paired benchmark.`
 
 const compareHelp = `Compare two Loop Watch JSON reports or two traces from the same agent.
 Usage: loop-watch compare <baseline> <candidate> [--agent <codex|opencode|claude>] [--format <text|json|html>]
@@ -23,6 +24,12 @@ const benchHelp = `Run a paired benchmark with fresh fixtures and independent ch
 Usage: loop-watch bench suite.json [--format <text|json|html>] [--fail-on-regression] [--artifacts <directory>]
 Keep raw tool logs locally only when --artifacts is given.
 With --fail-on-regression, exit 2 if a passing baseline becomes a failing candidate, or 1 if any pair is inconclusive.`
+const guardHelp = `Start an agent, inspect its live JSONL events, and report whether it completed or stopped.
+Usage: loop-watch guard --agent <codex|opencode|claude> [--stop-on <finding>] [--timeout-ms <milliseconds>] [--trace <new-file>] [--format <text|json|html>] -- <agent command> [arguments...]
+The default policy observes and reports. Repeat --stop-on to stop the process tree on any selected finding:
+  ${Object.keys(findingTitles).join(", ")}
+Exit 2 on a policy finding, 124 on the time limit, or 130 on cancellation. Otherwise, the agent's exit code is preserved when available.
+Use --trace to save the original JSONL. The file must not exist.`
 
 function printReport(report) {
   const { activity } = report
@@ -68,6 +75,7 @@ async function compareCommand(args) {
 }
 
 async function main() {
+  if (process.argv[2] === "guard") return guardCommand(process.argv.slice(3))
   if (process.argv[2] === "compare") return compareCommand(process.argv.slice(3))
   if (process.argv[2] === "bench") return benchCommand(process.argv.slice(3))
   const { values, positionals } = parseArgs({
@@ -91,6 +99,58 @@ async function main() {
   else if (values.format === "html") console.log(htmlReport(report))
   else printReport(report)
   return values["fail-on-warning"] && report.findings.length > 0 ? 2 : 0
+}
+
+async function guardCommand(args) {
+  const separator = args.indexOf("--")
+  const { values } = parseArgs({
+    args: separator === -1 ? args : args.slice(0, separator),
+    options: {
+      agent: { type: "string" }, "stop-on": { type: "string", multiple: true, default: [] },
+      "timeout-ms": { type: "string" }, trace: { type: "string" },
+      format: { type: "string", default: "text" }, help: { type: "boolean", short: "h" },
+    },
+  })
+  if (values.help) {
+    console.log(guardHelp)
+    return 0
+  }
+  const timeoutMs = values["timeout-ms"] === undefined ? undefined : Number(values["timeout-ms"])
+  const stopOn = [...new Set(values["stop-on"])]
+  if (separator === -1 || !args[separator + 1] || !agents.includes(values.agent) || !formats.includes(values.format) ||
+      stopOn.some((kind) => !Object.hasOwn(findingTitles, kind)) ||
+      (timeoutMs !== undefined && (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2_147_483_647))) {
+    throw new Error(guardHelp)
+  }
+  const controller = new AbortController()
+  const cancel = () => controller.abort()
+  process.on("SIGINT", cancel)
+  process.on("SIGTERM", cancel)
+  try {
+    const report = await guard(args.slice(separator + 1), {
+      agent: values.agent, stopOn, timeoutMs, trace: values.trace, signal: controller.signal,
+      onFinding(finding, stopped) {
+        const action = stopped ? "Stopping agent" : "Warning"
+        console.error(`Loop Watch · ${action} · line ${finding.line} · ${detail(finding)}`)
+      },
+    })
+    if (values.format === "json") console.log(JSON.stringify(report, null, 2))
+    else if (values.format === "html") console.log(htmlGuard(report))
+    else {
+      console.log(`Loop Watch guard · ${guardOutcome(report)} · ${report.execution.durationMs} ms`)
+      if (report.diagnostics) printReport(report.diagnostics)
+      else console.log(noGuardEvents)
+    }
+    const { execution } = report
+    if (execution.status === "stopped") return 2
+    if (execution.status === "timed-out") return 124
+    if (execution.status === "canceled") return 130
+    if (execution.status === "launch-error") return execution.errorCode === "ENOENT" ? 127 : 126
+    return execution.exitCode || (execution.status === "exited" && report.diagnostics ? 0 : 1)
+  } finally {
+    process.off("SIGINT", cancel)
+    process.off("SIGTERM", cancel)
+  }
 }
 
 async function benchCommand(args) {
