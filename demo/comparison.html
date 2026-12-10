@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Loop Watch comparison</title>
+<style>
+:root{color-scheme:dark;--paper:#0d1623;--panel:#172435;--border:#30445a;--ink:#f4f7fb;--muted:#b4c4d7;--signal:#ffd489;--accent:#97e9c0}
+*{box-sizing:border-box}body{font:16px/1.6 system-ui,sans-serif;margin:0;background:var(--paper);color:var(--ink)}
+main{max-width:960px;margin:auto;padding:48px 28px 28px}header{padding-bottom:22px;border-bottom:1px solid var(--border)}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(30px,5vw,48px);line-height:1.16;letter-spacing:-.04em}header p,footer{color:var(--muted)}header p{margin-top:10px}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin:26px 0}
+.metrics div{padding:16px 18px;border:1px solid var(--border);border-radius:10px;background:var(--panel)}.metrics strong,.metrics span{display:block}.metrics strong{font-size:27px;line-height:1.1;color:var(--accent);font-variant-numeric:tabular-nums}.metrics span{margin-top:7px;color:var(--muted)}
+h2{font-size:23px}.timeline{list-style:none;margin:14px 0 0;padding:0;border-top:1px solid var(--border)}
+.timeline li{display:flex;align-items:baseline;gap:18px;padding:15px 0;border-bottom:1px solid var(--border)}.line{color:var(--signal);font:14px ui-monospace,monospace;white-space:nowrap}h3{font-size:17px}.timeline p{color:var(--muted);margin-top:4px}footer{margin-top:24px;font-size:14px}.empty{color:var(--accent);margin-top:12px}
+.comparison{margin-top:24px}.table-wrap{overflow-x:auto;margin:10px 0 24px;border:1px solid var(--border);border-radius:10px}
+table{border-collapse:collapse;width:100%;min-width:520px}thead{background:var(--panel);color:var(--muted)}th,td{text-align:left;padding:8px 14px;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums}tbody tr:last-child>*{border-bottom:none}tbody th{font-weight:500}th:first-child{width:38%}td small{display:block;font-size:13px;color:var(--muted)}.flag,.failed{color:var(--signal)}.passed{color:var(--accent)}
+@media(max-width:500px){main{padding:28px 18px}.timeline li{display:block}.line{display:block;margin-bottom:5px}}
+</style></head>
+<body><main>
+<header><h1>Loop Watch comparison</h1><p class="">No monitored regression detected</p><p>OpenCode v2.4.6 with a scripted local provider. Only the context limit changed. The external check verifies result.txt on disk.</p></header>
+<section class="comparison"><h2>Observed activity</h2><div class="table-wrap"><table><thead><tr><th scope="col">Measure</th><th scope="col">64K context</th><th scope="col">96K context</th><th scope="col">Change</th></tr></thead><tbody><tr><th scope="row">Agent</th><td>OpenCode</td><td>OpenCode</td><td>—</td></tr>
+<tr><th scope="row">Agent status</th><td>Model stopped</td><td>Model stopped</td><td>—</td></tr>
+<tr><th scope="row">External check</th><td class="failed">failed</td><td class="passed">passed</td><td>—</td></tr>
+<tr><th scope="row">File reads</th><td>9</td><td>3</td><td>-6</td></tr>
+<tr><th scope="row">File change events</th><td>0</td><td>1</td><td>+1</td></tr>
+<tr><th scope="row">Commands</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">Failed tests</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">Launch failures</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">Observed input tokens</th><td>272,500</td><td>198,500</td><td>-74,000</td></tr>
+<tr><th scope="row">Observed output tokens</th><td>350</td><td>175</td><td>-175</td></tr>
+<tr><th scope="row">Observed cached input tokens</th><td>0</td><td>0</td><td>0</td></tr></tbody></table></div></section>
+<section><h2>Findings and trace lines</h2><div class="table-wrap"><table><thead><tr><th scope="col">Measure</th><th scope="col">64K context</th><th scope="col">96K context</th><th scope="col">Change</th></tr></thead><tbody><tr><th scope="row">Repeated file reads</th><td>1<small>Line 23</small></td><td>0</td><td>-1</td></tr>
+<tr><th scope="row">Repeated test failures</th><td>0</td><td>0</td><td>0</td></tr>
+<tr><th scope="row">Repeated launch failures</th><td>0</td><td>0</td><td>0</td></tr></tbody></table></div></section>
+<footer><p>Agent status comes from the trace. External checks come from the values supplied to the comparison.</p></footer></main></body></html>

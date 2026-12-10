@@ -6,6 +6,23 @@ See where a coding agent loses progress. Loop Watch now watches Codex and OpenCo
 
 This [example report](demo/run-report.html) came from a real OpenCode headless session driven by a scripted model provider.
 
+## Compare two runs
+
+In the v0.4 beta source, compare two runs of the same task after changing a prompt, model, or context setting. The report shows changes in recorded reads, failures, token usage, and the original trace lines for findings. It can also show the result of a separate test or acceptance check.
+
+```sh
+node run-watch.js compare --agent opencode before.jsonl after.jsonl --format html > comparison.html
+node run-watch.js compare before.json after.json --baseline-check passed --candidate-check failed --fail-on-regression
+```
+
+Use `--agent` for two raw traces from the same agent, or omit it for two saved Loop Watch JSON reports. Use `--note` to record which setting changed. Comparisons between different agents show the recorded counts and omit numeric deltas.
+
+With `--fail-on-regression`, the command exits 2 if a finding count increases for the same agent, an ended run becomes a failed run, or an external check goes from passed to failed. It exits 1 on invalid input. Agent-reported end states and external checks are shown separately.
+
+![Comparison of two OpenCode runs. Reads drop from nine to three and the external check passes.](demo/comparison.png)
+
+The [comparison example](demo/comparison.html) uses the same OpenCode task at 64K and 96K context. The fixture scripts model responses and token counts. Its external check verifies the output file on disk.
+
 ## Run diagnostics
 
 Download [`opencode-loop-watch-0.3.0-beta.1.tgz`](https://github.com/shengtenghou4-star/opencode-loop-watch/releases/download/v0.3.0-beta.1/opencode-loop-watch-0.3.0-beta.1.tgz) from the [v0.3.0 Beta release](https://github.com/shengtenghou4-star/opencode-loop-watch/releases/tag/v0.3.0-beta.1).

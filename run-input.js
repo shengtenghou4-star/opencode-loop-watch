@@ -1,0 +1,33 @@
+import { createReadStream } from "node:fs"
+import { createInterface } from "node:readline"
+import { createRunDiagnostics } from "./run-diagnostics.js"
+
+export const agents = ["codex", "opencode"]
+
+export async function inspectRun(agent, path, onFinding) {
+  const input = path ? createReadStream(path, { encoding: "utf8" }) : process.stdin
+  const lines = createInterface({ input, crlfDelay: Infinity })
+  const diagnostics = createRunDiagnostics(agent)
+  let ignoredLines = 0
+  let line = 0
+  for await (const value of lines) {
+    line++
+    if (!value.trim()) continue
+    let raw
+    try {
+      raw = JSON.parse(value.trim())
+    } catch {
+      ignoredLines++
+      continue
+    }
+    if (typeof raw?.type !== "string") {
+      ignoredLines++
+      continue
+    }
+    const finding = diagnostics.observe(raw, line)
+    if (finding) onFinding?.(finding)
+  }
+  const report = { ...diagnostics.report(), ignoredLines }
+  if (!report.activity.events) throw new Error(`No supported ${agent} events found. Check the selected agent and its JSONL output flag.`)
+  return report
+}
