@@ -5,12 +5,12 @@ import { compareRuns, readRunReport } from "./run-compare.js"
 import { detail, htmlComparison, htmlReport, textComparison } from "./run-report.js"
 
 const help = `Watch an agent's JSONL output in real time or inspect a saved run.
-Usage: loop-watch --agent <codex|opencode> [--format <text|json|html>] [--fail-on-warning] [file.jsonl]
+Usage: loop-watch --agent <codex|opencode|claude> [--format <text|json|html>] [--fail-on-warning] [file.jsonl]
 Reads stdin when no file is given. Warnings go to stderr. The report goes to stdout.
 Use loop-watch compare --help to compare two runs.`
 
 const compareHelp = `Compare two Loop Watch JSON reports or two traces from the same agent.
-Usage: loop-watch compare <baseline> <candidate> [--agent <codex|opencode>] [--format <text|json|html>]
+Usage: loop-watch compare <baseline> <candidate> [--agent <codex|opencode|claude>] [--format <text|json|html>]
 Use --agent for raw JSONL traces. Optional --baseline-label and --candidate-label name the runs.
 Use --baseline-check and --candidate-check with passed or failed to include external test results.
 Use --note to record which setting changed or how the runs were verified.

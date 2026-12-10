@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Loop Watch · claude run report</title>
+<style>
+:root{color-scheme:dark;--paper:#0d1623;--panel:#172435;--border:#30445a;--ink:#f4f7fb;--muted:#b4c4d7;--signal:#ffd489;--accent:#97e9c0}
+*{box-sizing:border-box}body{font:16px/1.6 system-ui,sans-serif;margin:0;background:var(--paper);color:var(--ink)}
+main{max-width:960px;margin:auto;padding:48px 28px 28px}header{padding-bottom:22px;border-bottom:1px solid var(--border)}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(30px,5vw,48px);line-height:1.16;letter-spacing:-.04em}header p,footer{color:var(--muted)}header p{margin-top:10px}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin:26px 0}
+.metrics div{padding:16px 18px;border:1px solid var(--border);border-radius:10px;background:var(--panel)}.metrics strong,.metrics span{display:block}.metrics strong{font-size:27px;line-height:1.1;color:var(--accent);font-variant-numeric:tabular-nums}.metrics span{margin-top:7px;color:var(--muted)}
+h2{font-size:23px}.timeline{list-style:none;margin:14px 0 0;padding:0;border-top:1px solid var(--border)}
+.timeline li{display:flex;align-items:baseline;gap:18px;padding:15px 0;border-bottom:1px solid var(--border)}.line{color:var(--signal);font:14px ui-monospace,monospace;white-space:nowrap}h3{font-size:17px}.timeline p{color:var(--muted);margin-top:4px}footer{margin-top:24px;font-size:14px}.empty{color:var(--accent);margin-top:12px}
+.comparison{margin-top:24px}.table-wrap{overflow-x:auto;margin:10px 0 24px;border:1px solid var(--border);border-radius:10px}
+table{border-collapse:collapse;width:100%;min-width:520px}thead{background:var(--panel);color:var(--muted)}th,td{text-align:left;padding:8px 14px;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums}tbody tr:last-child>*{border-bottom:none}tbody th{font-weight:500}th:first-child{width:38%}td small{display:block;font-size:13px;color:var(--muted)}.flag,.failed{color:var(--signal)}.passed{color:var(--accent)}
+@media(max-width:500px){main{padding:28px 18px}.timeline li{display:block}.line{display:block;margin-bottom:5px}}
+</style></head>
+<body><main>
+<header><h1>Loop Watch run report</h1><p>Claude Code · Turn completed</p></header>
+<section class="metrics" aria-label="Run activity"><div><strong>6</strong><span>File reads</span></div>
+<div><strong>0</strong><span>File change events</span></div>
+<div><strong>3</strong><span>Commands</span></div>
+<div><strong>1,050</strong><span>Observed input tokens</span></div></section>
+<section><h2>2 findings</h2><ol class="timeline"><li><span class="line">Line 14</span><div><h3>Repeated file reads</h3><p>2 files returned unchanged content 3 times without an observed edit. Check whether the agent can narrow its reads.</p></div></li>
+<li><span class="line">Line 20</span><div><h3>Repeated test failures</h3><p>node --test returned the same failure 3 times (exit 1). Check the failure before retrying.</p></div></li></ol></section>
+<footer><p>Token counts come from Claude Code&#39;s result events. Prompts, paths, command arguments, and tool output are excluded.</p></footer></main></body></html>

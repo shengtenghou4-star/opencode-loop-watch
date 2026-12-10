@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto"
 import { posix, win32 } from "node:path"
 import { stripVTControlCharacters } from "node:util"
+import { createClaudeAdapter } from "./run-claude.js"
 import { codexEvent, opencodeEvent, successfulShellReads } from "./run-events.js"
 
 const adapters = { codex: codexEvent, opencode: opencodeEvent }
@@ -26,7 +27,7 @@ function testRunner(command) {
 }
 
 export function createRunDiagnostics(agent) {
-  const adapt = adapters[agent]
+  const adapt = agent === "claude" ? createClaudeAdapter() : adapters[agent]
   const findings = []
   const sinceProgress = { reads: new Map(), failures: new Map(), launches: new Map(), alerted: new Set() }
   const activity = { events: 0, fileReads: 0, fileChanges: 0, commands: 0, failedTests: 0, launchFailures: 0 }
@@ -59,9 +60,7 @@ export function createRunDiagnostics(agent) {
     if (repeatedFiles >= 2) return flag("repeated-file-reads", { files: repeatedFiles, runs: repetitions })
   }
 
-  function observe(raw, sourceLine) {
-    const event = adapt(raw)
-    if (!event) return
+  function record(event, sourceLine) {
     line = sourceLine
     activity.events++
     if (event.usage) {
@@ -73,7 +72,10 @@ export function createRunDiagnostics(agent) {
       if (event.kind === "edit") activity.fileChanges++
       if (event.kind === "start") status = "unknown"
     }
-    if (event.kind === "finish") status = event.status
+    if (event.kind === "finish") {
+      status = event.status
+      reset()
+    }
     if (event.kind === "read") return reads(event.paths, event.output)
     if (event.kind !== "command") return
 
@@ -104,6 +106,13 @@ export function createRunDiagnostics(agent) {
     const count = digest && previous?.digest === digest && previous.exit === event.exit ? previous.count + 1 : 1
     sinceProgress.failures.set(key, { digest, count, exit: event.exit })
     if (count >= repetitions) return flag("repeated-test-failure", { runner, runs: count, exitCode: event.exit })
+  }
+
+  function observe(raw, sourceLine) {
+    const converted = adapt(raw)
+    if (!converted) return []
+    const events = Array.isArray(converted) ? converted : [converted]
+    return events.map((event) => record(event, sourceLine)).filter(Boolean)
   }
 
   return { observe, report: () => ({ agent, status, activity, usage, findings }) }

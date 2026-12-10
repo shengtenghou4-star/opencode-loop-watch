@@ -18,7 +18,7 @@ function unwrapCodexCommand(display) {
   return payload
 }
 
-function tokenUsage(input, output, cachedInput) {
+export function tokenUsage(input, output, cachedInput) {
   if (!Number.isSafeInteger(input) || !Number.isSafeInteger(output)) return
   return { input, output, cachedInput: Number.isSafeInteger(cachedInput) ? cachedInput : 0 }
 }

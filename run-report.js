@@ -1,4 +1,5 @@
 import { findingTitles, statusLabels } from "./run-compare.js"
+import { agentLabels } from "./run-input.js"
 
 export function detail(finding) {
   switch (finding.kind) {
@@ -35,8 +36,10 @@ table{border-collapse:collapse;width:100%;min-width:520px}thead{background:var(-
 <body><main>${body}</main></body></html>`
 }
 
-function agentName(agent) {
-  return agent === "codex" ? "Codex" : "OpenCode"
+const usageCoverage = {
+  opencode: "Token counts cover the steps present in the OpenCode stream.",
+  codex: "Token counts are summed from completed Codex turns.",
+  claude: "Token counts come from Claude Code's result events.",
 }
 
 export function htmlReport(report) {
@@ -45,9 +48,9 @@ export function htmlReport(report) {
   if (usage) overview.push(["Observed input tokens", usage.input])
   const metrics = overview.map(([label, count]) => `<div><strong>${count.toLocaleString("en-US")}</strong><span>${label}</span></div>`).join("\n")
   const timeline = findings.map((finding) => `<li><span class="line">Line ${escape(finding.line)}</span><div><h3>${findingTitles[finding.kind]}</h3><p>${escape(detail(finding))}</p></div></li>`).join("\n")
-  const usageLabel = report.agent === "opencode" ? "Token counts cover the steps present in the OpenCode stream." : "Token counts are summed from completed Codex turns."
+  const usageLabel = usageCoverage[report.agent]
   return page(`Loop Watch · ${report.agent} run report`, `
-<header><h1>Loop Watch run report</h1><p>${agentName(report.agent)} · ${escape(statusLabels[report.status] ?? report.status)}</p></header>
+<header><h1>Loop Watch run report</h1><p>${agentLabels[report.agent]} · ${escape(statusLabels[report.status] ?? report.status)}</p></header>
 <section class="metrics" aria-label="Run activity">${metrics}</section>
 <section><h2>${findings.length} ${findings.length === 1 ? "finding" : "findings"}</h2>${timeline ? `<ol class="timeline">${timeline}</ol>` : '<p class="empty">No monitored patterns detected.</p>'}</section>
 <footer><p>${usage ? escape(usageLabel) + " " : ""}Prompts, paths, command arguments, and tool output are excluded.</p></footer>`)
@@ -63,7 +66,7 @@ function signed(value) {
 
 function comparisonRows({ baseline, candidate, metrics }) {
   return [
-    ["Agent", agentName(baseline.agent), agentName(candidate.agent), "—"],
+    ["Agent", agentLabels[baseline.agent], agentLabels[candidate.agent], "—"],
     ["Agent status", statusLabels[baseline.status], statusLabels[candidate.status], "—"],
     ["External check", baseline.check ?? "—", candidate.check ?? "—", "—"],
     ...metrics.map((row) => [row.label, number(row.baseline), number(row.candidate), signed(row.delta)]),

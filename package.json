@@ -1,7 +1,7 @@
 {
   "name": "opencode-loop-watch",
-  "version": "0.4.0-beta.1",
-  "description": "Live warnings and shareable run diagnostics for Codex and OpenCode.",
+  "version": "0.5.0-beta.1",
+  "description": "Live diagnostics and run comparisons for Codex, OpenCode, and Claude Code.",
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -15,8 +15,8 @@
     "opencode-loop-watch": "./install.js",
     "loop-watch": "./run-watch.js"
   },
-  "files": ["tui.js", "read-loop.js", "shell-read.js", "install.js", "run-watch.js", "run-input.js", "run-events.js", "run-diagnostics.js", "run-report.js", "run-compare.js", "demo/loop-watch.gif", "demo/run-report.html", "demo/run-report.png", "demo/comparison.html", "demo/comparison.png"],
-  "keywords": ["codex", "opencode", "opencode-plugin", "coding-agent", "context-compaction"],
+  "files": ["tui.js", "read-loop.js", "shell-read.js", "install.js", "run-watch.js", "run-input.js", "run-events.js", "run-claude.js", "run-diagnostics.js", "run-report.js", "run-compare.js", "demo/loop-watch.gif", "demo/run-report.html", "demo/run-report.png", "demo/comparison.html", "demo/comparison.png", "demo/claude-report.html"],
+  "keywords": ["codex", "opencode", "claude-code", "opencode-plugin", "coding-agent", "context-compaction"],
   "scripts": {
     "test": "node --test"
   }

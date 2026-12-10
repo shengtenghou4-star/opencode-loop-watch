@@ -1,6 +1,6 @@
 # Loop Watch
 
-See where a coding agent loses progress. Loop Watch now watches Codex and OpenCode command-line runs and exports a shareable report. The OpenCode terminal plugin also warns when repeated reads span automatic context compactions.
+See where a coding agent loses progress. Loop Watch watches Codex, OpenCode, and Claude Code command-line runs and exports a shareable report. The OpenCode terminal plugin also warns when repeated reads span automatic context compactions.
 
 ![A Loop Watch report shows two files read three times and the same test failure repeated three times.](demo/run-report.png)
 
@@ -8,7 +8,7 @@ This [example report](demo/run-report.html) came from a real OpenCode headless s
 
 ## Compare two runs
 
-In the v0.4 beta source, compare two runs of the same task after changing a prompt, model, or context setting. The report shows changes in recorded reads, failures, token usage, and the original trace lines for findings. It can also show the result of a separate test or acceptance check.
+From this checkout, compare two runs of the same task after changing a prompt, model, or context setting. The report shows changes in recorded reads, failures, token usage, and the original trace lines for findings. It can also show the result of a separate test or acceptance check.
 
 ```sh
 node run-watch.js compare --agent opencode before.jsonl after.jsonl --format html > comparison.html
@@ -25,7 +25,7 @@ The [comparison example](demo/comparison.html) uses the same OpenCode task at 64
 
 ## Run diagnostics
 
-Download [`opencode-loop-watch-0.3.0-beta.1.tgz`](https://github.com/shengtenghou4-star/opencode-loop-watch/releases/download/v0.3.0-beta.1/opencode-loop-watch-0.3.0-beta.1.tgz) from the [v0.3.0 Beta release](https://github.com/shengtenghou4-star/opencode-loop-watch/releases/tag/v0.3.0-beta.1).
+The [v0.3.0 Beta release](https://github.com/shengtenghou4-star/opencode-loop-watch/releases/tag/v0.3.0-beta.1) supports Codex and OpenCode diagnostics. Use the current source checkout for Claude Code and run comparisons.
 
 ```sh
 npm exec --offline --yes --package="/path/to/opencode-loop-watch-0.3.0-beta.1.tgz" -- loop-watch --agent opencode run.jsonl
@@ -36,6 +36,7 @@ From a source checkout, stream official JSONL events to Loop Watch. Warnings app
 ```sh
 codex exec --json "your task" | node /path/to/loop-watch/run-watch.js --agent codex
 opencode run --format json "your task" | node /path/to/loop-watch/run-watch.js --agent opencode
+claude -p "your task" --output-format stream-json --verbose | node /path/to/loop-watch/run-watch.js --agent claude
 ```
 
 Inspect a saved UTF-8 trace and save a standalone report with no network dependencies.
@@ -53,7 +54,7 @@ node run-watch.js --agent opencode --format json --fail-on-warning run.jsonl
 | Repeated test failures | A supported test command returned the same failure three times. Node test duration lines are ignored. |
 | Repeated launch failures | Codex reported three attempts at the same command with a failed status and no process exit code. |
 
-The watcher uses the [Codex exec JSONL stream](https://learn.chatgpt.com/docs/non-interactive-mode) and [OpenCode CLI output](https://opencode.ai/docs/cli/commands/). The results reflect the signals present in that stream.
+The watcher uses the [Codex exec JSONL stream](https://learn.chatgpt.com/docs/non-interactive-mode), [OpenCode CLI output](https://opencode.ai/docs/cli/commands/), and [Claude Code stream-json output](https://code.claude.com/docs/en/headless). Claude Code diagnostics cover root-session tool activity. Token usage comes from result events. The [Claude Code example report](demo/claude-report.html) uses a real CLI trace with a scripted local provider.
 
 ## OpenCode terminal plugin
 
@@ -111,11 +112,12 @@ python .\tests\smoke_windows.py C:\path\to\opencode.exe
 
 Use `--package-dir` with the extracted npm package to test the release files. Use `--modes builtin shell` to select a subset of the smoke test.
 
-The headless OpenCode test covers both positive findings and a clean control. The Codex smoke test checks a clean CLI stream through a loopback provider. Adapter tests cover Codex command events and launch failures.
+The headless OpenCode and Claude Code tests cover positive findings and clean controls. The Codex smoke test checks a clean CLI stream through a loopback provider. Adapter tests cover streamed tool results and launch failures.
 
 ```powershell
 python .\tests\smoke_opencode_runs.py C:\path\to\opencode.exe
 python .\tests\smoke_codex.py C:\path\to\codex.exe
+python .\tests\smoke_claude.py C:\path\to\claude.exe
 ```
 
 [MIT License](LICENSE)
