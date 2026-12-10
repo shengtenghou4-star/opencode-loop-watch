@@ -257,11 +257,7 @@ test("concrete verifier feedback can continue the session after an incorrect edi
   assert.equal(report.outcome, "recovered")
 })
 
-test("fallback stays in the interrupted session only for a new verification failure", async (t) => {
-  const argv = [process.execPath, "-e", `
-    console.log(JSON.stringify({ type: "step_start", sessionID: "ses_interrupted" }))
-    setInterval(() => {}, 1000)
-  `, "--", "{{prompt}}"]
+test("fallback stays in the session only for a new verification failure", async (t) => {
   const resumeArgv = [process.execPath, "-e", `
     const fs = require("node:fs")
     const [session, prompt] = process.argv.slice(1)
@@ -273,14 +269,24 @@ test("fallback stays in the interrupted session only for a new verification fail
     require("node:fs").writeFileSync("answer.json", "2")
   `, "--", "{{prompt}}"]
 
-  for (const newFailure of [true, false]) {
-    await t.test(newFailure ? "changed failure continues the session" : "repeated feedback uses the configured fallback", async (t) => {
+  const scenarios = [
+    { label: "changed failure after an interruption continues the session", interrupted: true, newFailure: true },
+    { label: "changed failure after verification continues the session", interrupted: false, newFailure: true },
+    { label: "duplicate records for a repeated failure use the configured fallback", interrupted: true, newFailure: false },
+  ]
+  for (const { label, interrupted, newFailure } of scenarios) {
+    await t.test(label, async (t) => {
+      const argv = [process.execPath, "-e", `
+        console.log(JSON.stringify({ type: "step_start", sessionID: "ses_interrupted" }))
+        if (${interrupted}) setInterval(() => {}, 1000)
+      `, "--", "{{prompt}}"]
       const verify = [process.execPath, "-e", `
         const fs = require("node:fs")
         const answer = fs.existsSync("answer.json") ? Number(fs.readFileSync("answer.json")) : 0
         if (answer !== 2) {
           const failure = { check: "counterexample", observed: ${newFailure} ? answer : 0, expected: 2 }
-          console.log(JSON.stringify({ failures: [failure] }))
+          const failures = !${newFailure} && answer === 1 ? [failure, failure] : [failure]
+          console.log(JSON.stringify({ failures }))
           process.exitCode = 1
         }
       `]

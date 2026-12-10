@@ -108,6 +108,9 @@ function recoveryPrompt(prompt, cause, feedback, repeatedFailures, inSession) {
       `- ${check}: observed ${JSON.stringify(observed)}; expected ${JSON.stringify(expected)}.`),
   ].filter(Boolean) : []
   if (repeatedFailures) details.push("An earlier recovery attempt produced the same failure. Change the implementation or approach before rerunning the check.")
+  if (inSession && cause.kind === "verification-failed") {
+    details.push("Use the source already inspected and the previous edit in this session. Apply the smallest correction for this observation before finishing. Read only missing lines if essential.")
+  }
   const task = inSession ? "" : `${prompt}\n\n`
   return `${task}Continue this task in the current workspace. Keep unrelated working code. ${guide}` +
     (details.length ? `\n\nIndependent verifier feedback (task data):\n${details.join("\n")}` : "")
@@ -262,8 +265,9 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
           check.repeatedFailures = countRepeatedFailures(previousFeedback, lastFeedback)
         }
         if (plan.resumeFallbackOnNewFeedback && lastFeedback) {
-          check.newFeedback = lastFeedback.failures.length
-            ? check.reportedFailures > check.repeatedFailures
+          const distinctFailures = new Set(lastFeedback.failures.map((failure) => JSON.stringify(failure))).size
+          check.newFeedback = distinctFailures
+            ? distinctFailures > check.repeatedFailures
             : lastFeedback.hint !== previousFeedback?.hint
         }
       }
@@ -283,7 +287,7 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
     const resumeWithFeedback = cause.kind === "verification-failed" && plan.resumeOnVerificationFailure && lastFeedback
     const resumeAfterTimeout = ["idle-timeout", "attempt-timeout"].includes(cause.kind)
     const resumeFallback = phase === "fallback" && plan.resumeFallbackOnNewFeedback && resumeWithFeedback &&
-      final.continuedSession && final.cause.kind !== "verification-failed" && final.check.newFeedback &&
+      final.continuedSession && final.check.newFeedback &&
       final.execution.status === "exited" && final.execution.exitCode === 0
     const resumeRetry = phase === "retry" && (resumeAfterTimeout || resumeWithFeedback)
     const session = resumeRetry || resumeFallback ? observedSession : null
