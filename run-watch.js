@@ -7,6 +7,7 @@ import { benchmark } from "./bench-run.js"
 import { readBenchConfig } from "./bench-config.js"
 import { guard } from "./run-guard.js"
 import { readRecoveryPlan, recover } from "./run-recover.js"
+import { openCodeRunHelp, prepareOpenCodeRun } from "./run-opencode.js"
 import { evaluate } from "./run-evaluate.js"
 import { evidencePolicies } from "./run-diagnostics.js"
 import { detail, guardOutcome, htmlBenchmark, htmlComparison, htmlEvaluation, htmlGuard, htmlReport, noGuardEvents, textBenchmark, textComparison, textEvaluation } from "./run-report.js"
@@ -14,7 +15,7 @@ import { detail, guardOutcome, htmlBenchmark, htmlComparison, htmlEvaluation, ht
 const help = `Watch an agent's JSONL output in real time or inspect a saved run.
 Usage: loop-watch --agent <codex|opencode|claude> [--policy <standard|conservative>] [--format <text|json|html>] [--fail-on-warning] [file.jsonl]
 Reads stdin when no file is given. Warnings go to stderr. The report goes to stdout.
-Use guard --help for live runs, recover --help for a verified fresh retry, evaluate --help for labeled traces, compare --help for two runs, or bench --help for paired benchmarks.`
+Use run --help to run and verify an OpenCode task, guard --help for live monitoring, recover --help for custom recovery plans, evaluate --help for labeled traces, compare --help for two runs, or bench --help for paired benchmarks.`
 
 const compareHelp = `Compare two Loop Watch JSON reports or two traces from the same agent.
 Usage: loop-watch compare <baseline> <candidate> [--agent <codex|opencode|claude>] [--format <text|json|html>]
@@ -88,6 +89,7 @@ async function compareCommand(args) {
 }
 
 async function main() {
+  if (process.argv[2] === "run") return openCodeRunCommand(process.argv.slice(3))
   if (process.argv[2] === "guard") return guardCommand(process.argv.slice(3))
   if (process.argv[2] === "recover") return recoverCommand(process.argv.slice(3))
   if (process.argv[2] === "evaluate") return evaluateCommand(process.argv.slice(3))
@@ -117,6 +119,15 @@ async function main() {
   return values["fail-on-warning"] && report.findings.length > 0 ? 2 : 0
 }
 
+async function openCodeRunCommand(args) {
+  const command = await prepareOpenCodeRun(args)
+  if (!command) {
+    console.log(openCodeRunHelp)
+    return 0
+  }
+  return runRecovery(command.plan, command)
+}
+
 async function recoverCommand(args) {
   const { values, positionals } = parseArgs({
     args, allowPositionals: true,
@@ -127,14 +138,29 @@ async function recoverCommand(args) {
     return 0
   }
   if (positionals.length !== 1 || !["text", "json"].includes(values.format)) throw new Error(recoverHelp)
-  const plan = await readRecoveryPlan(positionals[0])
+  return runRecovery(await readRecoveryPlan(positionals[0]), values)
+}
+
+function executionStatus(result) {
+  const info = result.errorCode ?? (result.exitCode ? `exit ${result.exitCode}` : null)
+  return info ? `${result.status} (${info})` : result.status
+}
+
+async function runRecovery(plan, { format, directVerify }) {
   const controller = new AbortController()
   const cancel = () => controller.abort()
   process.on("SIGINT", cancel)
   process.on("SIGTERM", cancel)
   try {
     const report = await recover(plan, {
-      signal: controller.signal,
+      signal: controller.signal, directVerify,
+      onAttempt: directVerify && ((phase, continued) => {
+        const action = continued ? "Continuing the OpenCode session" : phase === "initial" ? "Starting OpenCode" : "Starting a fresh OpenCode session"
+        console.error(`Loop Watch · ${action}`)
+      }),
+      onVerify: directVerify && ((execution) => {
+        console.error(`Loop Watch · OpenCode ${executionStatus(execution)} · Running check`)
+      }),
       onFinding(finding, stopped) {
         if (stopped) console.error(`Loop Watch · Stopping agent · line ${finding.line} · ${detail(finding)}`)
       },
@@ -142,13 +168,17 @@ async function recoverCommand(args) {
         console.error(`Loop Watch · Starting ${phase} · ${recoveryLabels[cause.kind]}`)
       },
     })
-    if (values.format === "json") console.log(JSON.stringify(report, null, 2))
+    if (format === "json") console.log(JSON.stringify(report, null, 2))
     else {
       console.log(`Loop Watch recovery · ${report.outcome} · ${report.durationMs} ms`)
-      for (const [index, { execution, trigger, check, phase, liveVerification }] of report.attempts.entries()) {
+      for (const [index, { execution, trigger, check, phase, liveVerification, continuedSession }] of report.attempts.entries()) {
         const evidence = trigger ? ` · ${findingTitles[trigger.kind]} at line ${trigger.line}`
           : liveVerification?.stoppedOnPass ? " · live verifier passed" : ""
-        console.log(`Attempt ${index + 1} · ${phase} · ${execution.status}${evidence} · check ${check.verdict}`)
+        const action = directVerify && continuedSession ? `${phase}, same session` : phase
+        const status = directVerify ? executionStatus(execution) : execution.status
+        const checkStatus = directVerify && check.verdict === "inconclusive" && check.status !== "skipped"
+          ? ` (${executionStatus(check)})` : ""
+        console.log(`Attempt ${index + 1} · ${action} · ${status}${evidence} · check ${check.verdict}${checkStatus}`)
       }
     }
     if (report.outcome === "canceled") return 130

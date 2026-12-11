@@ -264,6 +264,49 @@ test("concrete verifier feedback can continue the session after an incorrect edi
   assert.equal(report.outcome, "recovered")
 })
 
+test("run continues the session after an ordinary failed test and preserves verifier arguments", async (t) => {
+  const workspace = await mkdtemp(join(tmpdir(), "loop-watch-run-test-"))
+  t.after(() => rm(workspace, { recursive: true, force: true }))
+  // Use Node as the executable and this local script as its 'run' entry point.
+  await writeFile(join(workspace, "run"), `
+    const assert = require('node:assert/strict')
+    const fs = require('node:fs')
+    const args = process.argv.slice(2)
+    if (args.includes('--help')) {
+      console.log('  --standalone  Run with a private server')
+      process.exit(0)
+    }
+    assert.deepEqual(args.slice(0, 5), ['--format', 'json', '--standalone', '--model', 'fixture/model'])
+    const session = 'ses_run-test'
+    if (args.includes('--session')) {
+      assert.deepEqual(args.slice(5, 8), ['--session', session, '--'])
+      assert.match(args.at(-1), /independent check rejected/)
+      fs.writeFileSync('answer.txt', 'fixed')
+    } else {
+      assert.deepEqual(args.slice(5), ['--', 'Fix {{workspace}} & retain context.'])
+    }
+    console.log(JSON.stringify({ type: 'step_start', sessionID: session }))
+  `)
+  const verify = `
+    require('node:assert/strict').equal(process.argv[1], '{{workspace}} & test')
+    const passed = require('node:fs').existsSync('answer.txt')
+    console.log(passed ? 'fixture test passed' : 'fixture test failed')
+    process.exitCode = passed ? 0 : 1
+  `
+  const result = spawnSync(process.execPath, [cli, "run", "--opencode", process.execPath, "--format", "json",
+    "--model", "fixture/model", "Fix {{workspace}} & retain context.", "--", process.execPath, "-e", verify,
+    "--", "{{workspace}} & test"], { cwd: workspace, encoding: "utf8", timeout: 12_000 })
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stderr, /fixture test failed/)
+  assert.match(result.stderr, /Continuing the OpenCode session/)
+  assert.match(result.stderr, /fixture test passed/)
+  assert.doesNotMatch(result.stdout, /fixture test|ses_run-test/)
+  const report = JSON.parse(result.stdout)
+  assert.equal(report.outcome, "recovered")
+  assert.deepEqual(report.attempts.map(({ check }) => check.verdict), ["failed", "passed"])
+  assert.equal(report.attempts[1].continuedSession, true)
+})
+
 test("fallback stays in the session only for a new verification failure", async (t) => {
   const resumeArgv = [process.execPath, "-e", `
     const fs = require("node:fs")

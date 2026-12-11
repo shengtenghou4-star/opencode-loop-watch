@@ -42,6 +42,10 @@ function optionalFlag(value, field) {
 export async function readRecoveryPlan(path) {
   const file = await realpath(resolve(path))
   const plan = JSON.parse((await readFile(file, "utf8")).trim())
+  return normalizeRecoveryPlan(plan, dirname(file))
+}
+
+export function normalizeRecoveryPlan(plan, directory) {
   if (plan?.version !== 1 || !agents.includes(plan.agent) ||
       typeof plan.prompt !== "string" || !plan.prompt.trim() || plan.prompt.includes("\0")) {
     throw new Error("Recovery needs version 1, a supported agent, and a task prompt.")
@@ -90,7 +94,7 @@ export async function readRecoveryPlan(path) {
     throw new Error("verifyReserveMs must be below timeoutMs and at most verifyTimeoutMs.")
   }
   return {
-    agent: plan.agent, prompt: plan.prompt, directory: dirname(file), initial, resume,
+    agent: plan.agent, prompt: plan.prompt, directory, initial, resume,
     retry: plan.recoveryArgv == null ? initial : argv(plan.recoveryArgv, "recoveryArgv", true),
     fallback: plan.fallbackArgv == null ? null : argv(plan.fallbackArgv, "fallbackArgv", true),
     verify: argv(plan.verify, "verify"), stopOn: [...new Set(stopOn)],
@@ -117,7 +121,7 @@ function recoveryPrompt(prompt, cause, feedback, repeatedFailures, inSession) {
   ].filter(Boolean) : []
   if (repeatedFailures) details.push("An earlier recovery attempt produced the same failure. Change the implementation or approach before rerunning the check.")
   if (inSession && cause.kind === "verification-failed") {
-    details.push("Use the source already inspected and the previous edit in this session. Apply the smallest correction for this observation before finishing. Read only missing lines if essential.")
+    details.push("Use the source already inspected and the previous edit in this session. Apply the smallest correction that addresses the failed check. Read only missing lines if essential.")
   }
   const task = inSession ? "" : `${prompt}\n\n`
   return `${task}Continue this task in the current workspace. Keep unrelated working code. ${guide}` +
@@ -224,12 +228,14 @@ function checkDuringRun(argv, { cwd, signal, interval, timeLeft }) {
   }
 }
 
-export async function recover(plan, { signal, cwd = process.cwd(), onFinding, onRetry } = {}) {
+export async function recover(plan, {
+  signal, cwd = process.cwd(), onFinding, onRetry, onAttempt, onVerify, directVerify,
+} = {}) {
   const started = performance.now()
   const remaining = () => Math.max(0, Math.floor(plan.timeoutMs - (performance.now() - started)))
   const agentTime = () => Math.max(0, remaining() - plan.verifyReserveMs)
   const variables = { suite: plan.directory, workspace: cwd, prompt: plan.prompt }
-  const verifyArgv = expandArguments(plan.verify, variables)
+  const verifyArgv = directVerify ?? expandArguments(plan.verify, variables)
   const previewVerify = plan.previewResumedEdits
     ? expandArguments(plan.verify, { ...variables, workspace: "{{workspace}}" }) : null
   const attempts = []
@@ -256,6 +262,7 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
       }
     }
     try {
+      onAttempt?.(phase, Boolean(session))
       report = await guard(expandArguments(command, { ...variables, prompt, session }), {
         agent: plan.agent, stopOn: plan.stopOn, cwd, env, signal, timeoutMs: attemptTime, onFinding,
         idleTimeoutMs: plan.idleTimeoutMs, idleStartupTimeoutMs: plan.idleStartupTimeoutMs,
@@ -272,9 +279,12 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
     lastFeedback = null
     const verifyTime = Math.min(plan.verifyTimeoutMs, remaining())
     if (!signal?.aborted && (report.execution.status !== "launch-error" || session) && verifyTime > 0) {
+      onVerify?.(report.execution)
       let stdout
       const capture = plan.verifierFeedback ? async (stream) => { stdout = await boundedOutput(stream) } : undefined
-      const result = await runProcess(verifyArgv, { cwd, timeoutMs: verifyTime, signal, consumeStdout: capture })
+      const result = await runProcess(verifyArgv, {
+        cwd, timeoutMs: verifyTime, signal, consumeStdout: capture, stdoutFd: directVerify ? 2 : undefined,
+      })
       const verdict = result.status !== "exited" ? "inconclusive"
         : result.exitCode === 0 ? "passed" : result.exitCode === 1 ? "failed" : "inconclusive"
       check = { ...result, verdict }
@@ -309,7 +319,8 @@ export async function recover(plan, { signal, cwd = process.cwd(), onFinding, on
     const resumeFallback = phase === "fallback" && plan.resumeFallbackOnNewFeedback && resumeWithFeedback &&
       final.continuedSession && final.check.newFeedback &&
       final.execution.status === "exited" && final.execution.exitCode === 0
-    const resumeRetry = phase === "retry" && (resumeAfterTimeout || resumeWithFeedback)
+    const resumeAfterCheck = cause.kind === "verification-failed" && (resumeWithFeedback || directVerify)
+    const resumeRetry = phase === "retry" && (resumeAfterTimeout || resumeAfterCheck)
     const session = resumeRetry || resumeFallback ? observedSession : null
     const prompt = recoveryPrompt(plan.prompt, cause, lastFeedback, final.check.repeatedFailures, Boolean(session))
     final = await attempt(phase, session ? plan.resume : command, prompt, cause, session)

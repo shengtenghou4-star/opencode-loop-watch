@@ -37,7 +37,7 @@ function stopTree(child) {
 
 export async function runProcess(argv, {
   cwd, env, stdout, stderr, timeoutMs, idleTimeoutMs, idleStartupTimeoutMs = idleTimeoutMs, modelGenerationIdleMs,
-  signal, consumeStdout, quietStderr,
+  signal, consumeStdout, stdoutFd, quietStderr,
 }) {
   const started = performance.now()
   let output
@@ -48,7 +48,11 @@ export async function runProcess(argv, {
     if (signal?.aborted) return { status: "canceled", exitCode: null, durationMs: 0 }
     const child = spawn(argv[0], argv.slice(1), {
       cwd, env,
-      stdio: ["ignore", output?.fd ?? (consumeStdout ? "pipe" : "ignore"), errors?.fd ?? (quietStderr ? "ignore" : "inherit")],
+      stdio: [
+        "ignore",
+        output?.fd ?? (consumeStdout ? "pipe" : stdoutFd ?? "ignore"),
+        errors?.fd ?? (quietStderr ? "ignore" : "inherit"),
+      ],
       detached: !windows, windowsHide: true,
     })
     let status = "exited"

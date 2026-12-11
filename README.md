@@ -1,8 +1,26 @@
 # Loop Watch
 
-Catch loops while Codex, OpenCode, or Claude Code is still running. Loop Watch shows the evidence, can stop a stuck process on a selected finding, and runs paired benchmarks to check whether agent or model changes break tasks.
+Run OpenCode with a test command that decides when the task is done. Loop Watch can stop a confirmed loop, continue an interrupted session, and check the result again. It also monitors Codex and Claude Code runs.
 
-## Recover a stuck run
+## Run OpenCode with automatic recovery
+
+From your project, use your configured OpenCode and the test command you already run.
+
+```sh
+loop-watch run "Fix the failing date parser test" -- npm test
+```
+
+If you have a downloaded npm package, run it directly without a global install.
+
+```sh
+npm exec --offline --yes --package="/path/to/opencode-loop-watch-0.19.0-beta.1.tgz" -- loop-watch run "Fix the failing date parser test" -- npm test
+```
+
+Loop Watch runs the check before deciding whether to retry. If the check passes, it keeps the result. If the check fails after inactivity or a clean OpenCode exit, it tries once more, continuing the original session when available. A confirmed loop starts a fresh session with guidance about the loop. Each attempt works in the current directory, retaining any changes already on disk.
+
+The default total budget is 10 minutes, with up to one minute reserved for the final check. Use `--model`, `--timeout-ms`, or `--idle-timeout-ms` before `--` to override defaults. The check exits 0 for success, 1 for a failed assertion, and 2 or higher if it cannot complete. Use `--format json` for automation. Progress and test output go to stderr.
+
+## Customize recovery with a plan
 
 Use `recover` to stop a confirmed loop and run a bounded recovery plan. Each attempt uses the same working directory. A separate verifier controls the outcome and runs before a retry, so work that already passes is kept.
 

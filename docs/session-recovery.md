@@ -1,5 +1,7 @@
 # OpenCode session continuation
 
+To continue sessions automatically for a task and a test command, use [the `loop-watch run` quick start](../README.md#run-opencode-with-automatic-recovery). Use a plan for custom launchers, structured verifier feedback, or previewing resumed edits in isolation.
+
 In an OpenCode recovery plan, use `resumeArgv` alongside the initial command and independent verifier. Give the session ID and recovery message separate arguments.
 
 ```json
