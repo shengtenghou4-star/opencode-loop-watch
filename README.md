@@ -1,8 +1,22 @@
 # Loop Watch
 
-Run OpenCode with a test command that decides when the task is done. Loop Watch can stop a confirmed loop, continue an interrupted session, and check the result again. It also monitors Codex and Claude Code runs.
+Recover a stuck OpenCode task in the terminal you already use. Loop Watch continues the current session with its existing edits, repeated file reads, and the latest failing test output it observed.
 
-If you work in the OpenCode terminal, [install the plugin](#opencode-terminal-plugin) and use `/loop-recover` in a stuck session.
+## Install for OpenCode v2
+
+Run this once from your project directory.
+
+```sh
+npm exec --yes --package="https://github.com/shengtenghou4-star/opencode-loop-watch/releases/download/v0.21.0-beta.1/opencode-loop-watch-0.21.0-beta.1.tgz" -- opencode-loop-watch
+```
+
+Reopen OpenCode. When the task gets stuck, enter **`/loop-recover`** or choose **Recover this session** from the command palette.
+
+![A real OpenCode session continues after an interrupted response and fixes a tqdm regression.](demo/tui-recovery.gif)
+
+Both historical tqdm cases passed their checks after recovery. [Validation and reproduction](#real-repository-recovery)
+
+The command uses the active session's recorded messages and workspace diff. It carries available patch excerpts, repeated successful reads, and a bounded excerpt of a failing test. The plugin uses test results already recorded in the session. For a command that runs an independent check automatically, use `loop-watch run` below.
 
 ## Run OpenCode with automatic recovery
 
@@ -15,7 +29,7 @@ loop-watch run "Fix the failing date parser test" -- npm test
 If you have a downloaded npm package, run it directly without a global install.
 
 ```sh
-npm exec --offline --yes --package="/path/to/opencode-loop-watch-0.19.0-beta.1.tgz" -- loop-watch run "Fix the failing date parser test" -- npm test
+npm exec --offline --yes --package="/path/to/opencode-loop-watch-0.21.0-beta.1.tgz" -- loop-watch run "Fix the failing date parser test" -- npm test
 ```
 
 Loop Watch runs the check before deciding whether to retry. If the check passes, it keeps the result. If the check fails after inactivity or a clean OpenCode exit, it tries once more, continuing the original session when available. A confirmed loop starts a fresh session with guidance about the loop. Each attempt works in the current directory, retaining any changes already on disk.
@@ -221,7 +235,7 @@ The watcher uses the [Codex exec JSONL stream](https://learn.chatgpt.com/docs/no
 
 ## OpenCode terminal plugin
 
-Open OpenCode as usual after installing the plugin. In a stalled session, type `/loop-recover` or choose **Recover this session** in the command palette. Loop Watch stops the current turn, waits for OpenCode to settle, and submits a continuation to the same session. The existing conversation, selected model, workspace, and permission rules carry over. The command also works after you stop a turn yourself.
+Open OpenCode as usual after installing the plugin. In a stalled session, use `/loop-recover`. Loop Watch stops the current turn, waits for OpenCode to settle, and submits a continuation to the same session. The existing conversation, selected model, workspace, and permission rules carry over. The command also works after you stop a turn yourself.
 
 The terminal plugin reads live OpenCode events. It warns when at least two files appear in three consecutive automatic compaction cycles without an observed file change. The warning is tied to the session and appears once per execution. OpenCode's desktop notification settings also apply when the terminal is unfocused.
 
@@ -233,10 +247,10 @@ Tested with the OpenCode **2.4.6 terminal UI** on Windows. Run one of these comm
 
 ### Downloaded package
 
-Use the v0.20.0 Beta package for `/loop-recover`.
+The v0.21 Beta package also supports offline installation after download.
 
 ```sh
-npm exec --offline --yes --package="/path/to/opencode-loop-watch-0.20.0-beta.1.tgz" -- opencode-loop-watch
+npm exec --offline --yes --package="/path/to/opencode-loop-watch-0.21.0-beta.1.tgz" -- opencode-loop-watch
 ```
 
 ### Source checkout
@@ -276,6 +290,21 @@ python .\tests\smoke_windows.py C:\path\to\opencode.exe
 ```
 
 Use `--package-dir` with the extracted npm package to test the release files. Use `--modes builtin shell` to select a subset of the smoke test. Use `--recovery` to test `/loop-recover` after a read loop and after a silent reply. Both cases verify the session ID and the resulting file.
+
+### Real repository recovery
+
+The recording above uses OpenCode 2.4.6 on Windows and the upstream `deepseek-flash` model. The test starts from historical tqdm revisions. After the model has saved a test edit, observed a failing test, and read the target twice, the harness holds one model response open to reproduce a stall. It then types `/loop-recover` in the same terminal. Both runs kept the original session and prior edit, passed the project regression test, and passed an independent check against the repaired workspace.
+
+| Historical case | Repeated source file | Result |
+| --- | --- | --- |
+| [`tenumerate` start offset](https://github.com/tqdm/tqdm/commit/c0dcf39b046d1b4ff6de14ac99ad9a1b10487512) | `tqdm/contrib/__init__.py` | Passed after recovery |
+| [Monitor shutdown #527](https://github.com/tqdm/tqdm/issues/527) | `tqdm/_monitor.py` | Passed after recovery |
+
+To reproduce, set `DEEPSEEK_API_KEY` and provide a local tqdm clone at `<repo-cache>/real-tqdm`. Use the Python dependencies from the Windows smoke test above.
+
+```powershell
+python tests/smoke_tui_repair.py --opencode C:\path\to\opencode.exe --package-dir . --repos C:\path\to\repo-cache --output results/tui-repair
+```
 
 The headless OpenCode and Claude Code tests cover positive findings and clean controls. The Codex smoke test checks a clean CLI stream through a loopback provider. Adapter tests cover streamed tool results and launch failures.
 

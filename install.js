@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url"
 import { parseArgs } from "node:util"
 
 const source = dirname(fileURLToPath(import.meta.url))
-const files = ["package.json", "tui.js", "read-loop.js", "shell-read.js", "install.js"]
+const files = ["package.json", "tui.js", "tui-evidence.js", "read-loop.js", "shell-read.js", "test-command.js", "install.js"]
 
 async function install(project) {
   const root = await realpath(resolve(project))

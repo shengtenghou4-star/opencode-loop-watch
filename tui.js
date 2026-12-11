@@ -1,6 +1,5 @@
 import { watchReadLoops } from "./read-loop.js"
-
-const recoveryMessage = "Continue the unfinished task in this session. Use the context and completed tool results already available. Avoid repeating the same reads or failed action. Make the smallest remaining change and verify the result."
+import { recoveryHistory, recoveryMetadata, recoveryPrompt } from "./tui-evidence.js"
 
 function registerRecovery(ctx) {
   const session = ctx.client?.session
@@ -42,7 +41,19 @@ function registerRecovery(ctx) {
         await experimentalSession.wait({ sessionID }, { signal })
       }
       signal.throwIfAborted()
-      await session.prompt({ sessionID, text: recoveryMessage, delivery: "steer" }, { signal })
+      const evidenceSignal = AbortSignal.any([signal, AbortSignal.timeout(2_500)])
+      const page = await ctx.client.message?.list?.({ sessionID, order: "desc", limit: 128 }, { signal: evidenceSignal })
+        ?.catch(() => undefined)
+      const messages = page?.data ? [...page.data].reverse() : ctx.data.session.message.list(sessionID)
+      const history = recoveryHistory(messages)
+      const diff = history.from && session.diff
+        ? await session.diff({ sessionID, from: history.from, to: history.to, context: 1 }, { signal: evidenceSignal }).catch(() => undefined)
+        : undefined
+      signal.throwIfAborted()
+      const directory = ctx.data.session.get?.(sessionID)?.location?.directory ?? ctx.location?.directory
+      await session.prompt({
+        sessionID, text: recoveryPrompt(history, diff, directory), metadata: recoveryMetadata, delivery: "steer",
+      }, { signal })
       signal.throwIfAborted()
       toast("Recovery sent to this session.", "success", sessionID)
     } catch {

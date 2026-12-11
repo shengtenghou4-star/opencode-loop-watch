@@ -3,6 +3,7 @@ import { posix, win32 } from "node:path"
 import { stripVTControlCharacters } from "node:util"
 import { createClaudeAdapter } from "./run-claude.js"
 import { codexEvent, opencodeEvent, successfulShellReads } from "./run-events.js"
+import { testRunner } from "./test-command.js"
 
 const adapters = { codex: codexEvent, opencode: opencodeEvent }
 const repetitions = 3
@@ -18,14 +19,6 @@ function fingerprint(text, test = false) {
       .replace(/^([✖✔] .+?) \(\d+(?:\.\d+)?ms\)$/gm, "$1 (<duration>)")
   }
   return createHash("sha256").update(stable.trim()).digest("hex")
-}
-
-function testRunner(command) {
-  if (!command || /[\r\n|;&<>]/.test(command)) return
-  const invocation = /^(npm(?:\.cmd)?|pnpm(?:\.cmd)?|yarn(?:\.cmd)?|bun(?:\.exe)?|go(?:\.exe)?|cargo(?:\.exe)?)\s+test(?:\s|$)/i.exec(command)
-  if (invocation) return `${invocation[1].toLowerCase().replace(/\.(?:cmd|exe)$/, "")} test`
-  if (/^node(?:\.exe)?\s+--test(?:\s|$)/i.test(command)) return "node --test"
-  if (/^(?:python(?:3|\.exe)?\s+-m\s+)?pytest(?:\.exe)?(?:\s|$)/i.test(command)) return "pytest"
 }
 
 function pathKey(path) {

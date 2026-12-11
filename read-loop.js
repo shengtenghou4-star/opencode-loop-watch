@@ -14,7 +14,7 @@ const executionBoundaries = new Set([
   "session.moved",
 ])
 
-function fileKey(file, directory) {
+export function fileKey(file, directory) {
   // The session may run on a different OS from the client.
   const windowsPath = /^(?:[a-z]:[\\/]|\\\\)/i
   if (windowsPath.test(file) || windowsPath.test(directory ?? "")) {

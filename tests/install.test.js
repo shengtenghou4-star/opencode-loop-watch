@@ -16,7 +16,9 @@ test("installs into a clean project, supports repeat installs, and preserves con
   const first = install()
   assert.equal(first.status, 0, first.stderr)
   const directory = join(project, ".opencode", "plugins", "opencode-loop-watch")
-  assert.deepEqual((await readdir(directory)).sort(), ["install.js", "package.json", "read-loop.js", "shell-read.js", "tui.js"])
+  assert.deepEqual((await readdir(directory)).sort(), [
+    "install.js", "package.json", "read-loop.js", "shell-read.js", "test-command.js", "tui-evidence.js", "tui.js",
+  ])
 
   const second = install()
   assert.equal(second.status, 0, second.stderr)
