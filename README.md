@@ -2,6 +2,8 @@
 
 Run OpenCode with a test command that decides when the task is done. Loop Watch can stop a confirmed loop, continue an interrupted session, and check the result again. It also monitors Codex and Claude Code runs.
 
+If you work in the OpenCode terminal, [install the plugin](#opencode-terminal-plugin) and use `/loop-recover` in a stuck session.
+
 ## Run OpenCode with automatic recovery
 
 From your project, use your configured OpenCode and the test command you already run.
@@ -219,6 +221,8 @@ The watcher uses the [Codex exec JSONL stream](https://learn.chatgpt.com/docs/no
 
 ## OpenCode terminal plugin
 
+Open OpenCode as usual after installing the plugin. In a stalled session, type `/loop-recover` or choose **Recover this session** in the command palette. Loop Watch stops the current turn, waits for OpenCode to settle, and submits a continuation to the same session. The existing conversation, selected model, workspace, and permission rules carry over. The command also works after you stop a turn yourself.
+
 The terminal plugin reads live OpenCode events. It warns when at least two files appear in three consecutive automatic compaction cycles without an observed file change. The warning is tied to the session and appears once per execution. OpenCode's desktop notification settings also apply when the terminal is unfocused.
 
 ![OpenCode warns in the 64K run while the 96K control writes the result.](demo/loop-watch.gif)
@@ -229,10 +233,10 @@ Tested with the OpenCode **2.4.6 terminal UI** on Windows. Run one of these comm
 
 ### Downloaded package
 
-Use the v0.13.0 Beta package to install the OpenCode terminal plugin.
+Use the v0.20.0 Beta package for `/loop-recover`.
 
 ```sh
-npm exec --offline --yes --package="/path/to/opencode-loop-watch-0.13.0-beta.1.tgz" -- opencode-loop-watch
+npm exec --offline --yes --package="/path/to/opencode-loop-watch-0.20.0-beta.1.tgz" -- opencode-loop-watch
 ```
 
 ### Source checkout
@@ -241,13 +245,13 @@ npm exec --offline --yes --package="/path/to/opencode-loop-watch-0.13.0-beta.1.t
 node "/path/to/opencode-loop-watch/install.js"
 ```
 
-To install into a different project, append `--project "/path/to/project"`. Repeating an unchanged install is safe. To replace a previous build or local customization, move the installed plugin folder aside first.
+To install into a different project, append `--project "/path/to/project"`. Repeating an unchanged install is safe. To replace a previous build or local customization, move the installed plugin folder outside `.opencode/plugins` before reinstalling.
 
 ## What triggers a warning
 
 - Signals come from completed automatic compactions and successful text-file reads. The plugin recognizes OpenCode's built-in `read` and simple literal shell reads such as `cat src/app.ts` and `Get-Content -LiteralPath 'src/app.ts'`. Explicit paginated reads, directory listings, pipes and shell expressions do not count.
 - A successful file edit, a file change reported by OpenCode, or a manual compaction clears the streak. Each session has its own streak.
-- Processing is local and in memory. The plugin never sends a model request or automatically interrupts the session. This release uses the interactive OpenCode v2 terminal.
+- Detection runs locally in memory. A warning suggests `/loop-recover`, and invoking the command starts the recovery.
 
 ## Reproduce the demo
 
@@ -271,7 +275,7 @@ python -m pip install pywinpty pyte
 python .\tests\smoke_windows.py C:\path\to\opencode.exe
 ```
 
-Use `--package-dir` with the extracted npm package to test the release files. Use `--modes builtin shell` to select a subset of the smoke test.
+Use `--package-dir` with the extracted npm package to test the release files. Use `--modes builtin shell` to select a subset of the smoke test. Use `--recovery` to test `/loop-recover` after a read loop and after a silent reply. Both cases verify the session ID and the resulting file.
 
 The headless OpenCode and Claude Code tests cover positive findings and clean controls. The Codex smoke test checks a clean CLI stream through a loopback provider. Adapter tests cover streamed tool results and launch failures.
 

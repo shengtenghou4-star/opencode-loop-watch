@@ -135,3 +135,63 @@ test("the TUI entrypoint shows a warning and cleans up its subscription", () => 
   cleanup()
   assert.equal(disposed, true)
 })
+
+function recoveryFixture({ status = "running", interrupted = true } = {}) {
+  let command
+  let route = { type: "session", sessionID: "original" }
+  const calls = []
+  const toasts = []
+  const dispose = plugin.setup({
+    keymap: { layer(factory) { [command] = factory().commands } },
+    data: {
+      listen() { return () => {} },
+      session: { status: () => status, message: { list: () => [{ type: "user" }] } },
+    },
+    ui: { router: { current: () => route }, toast: { show: (options) => toasts.push(options) } },
+    client: {
+      session: {
+        async interrupt(input) { calls.push(["interrupt", input]); return { interrupted } },
+        async prompt(input) { calls.push(["prompt", input]) },
+      },
+      experimental: { session: { async wait(input) { calls.push(["wait", input]) } } },
+    },
+  })
+  return { command, calls, toasts, dispose, navigate(sessionID) { route = { type: "session", sessionID } } }
+}
+
+test("the recovery command interrupts and continues the selected session once", async () => {
+  const { command, calls, toasts, dispose, navigate } = recoveryFixture()
+  assert.deepEqual(command.slash, { name: "loop-recover" })
+  assert.equal(command.palette, true)
+  assert.deepEqual(calls, [])
+  const first = command.run()
+  await command.run()
+  navigate("another-tab")
+  await first
+  assert.deepEqual(calls.slice(0, 2), [
+    ["interrupt", { sessionID: "original", resume: false }],
+    ["wait", { sessionID: "original" }],
+  ])
+  assert.equal(calls.length, 3)
+  const [method, input] = calls[2]
+  assert.equal(method, "prompt")
+  assert.equal(input.sessionID, "original")
+  assert.equal(input.delivery, "steer")
+  assert.match(input.text, /completed tool results/)
+  assert.equal(toasts.at(-1).variant, "success")
+  dispose()
+})
+
+test("the command can continue an idle session and does not send a prompt after an unconfirmed stop", async () => {
+  const stopped = recoveryFixture({ interrupted: false })
+  await stopped.command.run()
+  assert.deepEqual(stopped.calls.map(([method]) => method), ["interrupt"])
+  assert.equal(stopped.toasts.at(-1).variant, "warning")
+  stopped.dispose()
+
+  const idle = recoveryFixture({ status: "idle" })
+  await idle.command.run()
+  assert.deepEqual(idle.calls.map(([method]) => method), ["prompt"])
+  assert.equal(idle.calls[0][1].sessionID, "original")
+  idle.dispose()
+})
