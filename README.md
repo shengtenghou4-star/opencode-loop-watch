@@ -1,5 +1,7 @@
 # Loop Watch
 
+[Hugging Face · Browser demo](https://huggingface.co/spaces/shengtenghou4/opencode-loop-watch)
+
 Recover a stuck OpenCode task in the terminal you already use. Loop Watch continues the current session with its existing edits, repeated file reads, and the latest failing test output it observed.
 
 ## Install for OpenCode v2
