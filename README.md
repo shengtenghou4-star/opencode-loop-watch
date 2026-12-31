@@ -20,6 +20,8 @@ Both historical tqdm cases passed their checks after recovery. [Validation and r
 
 The command uses the active session's recorded messages and workspace diff. It carries available patch excerpts, repeated successful reads, and a bounded excerpt of a failing test. The plugin uses test results already recorded in the session. For a command that runs an independent check automatically, use `loop-watch run` below.
 
+The failed-test excerpt uses up to 1,800 UTF-16 units. If the tail hides the failure, the plugin looks back up to 65,536 units for the last recognized TAP or pytest header and makes room for it above the tail. It can miss other formats. Treat test names and the tail as potentially sensitive.
+
 ## Run OpenCode with automatic recovery
 
 From your project, use your configured OpenCode and the test command you already run.
