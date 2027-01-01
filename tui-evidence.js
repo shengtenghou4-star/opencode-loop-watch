@@ -25,12 +25,35 @@ function clean(text, limit) {
   return stripVTControlCharacters(text).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").trim().slice(0, limit)
 }
 
-function textOutput(content, limit) {
+function testOutput(content) {
+  const limit = 1_800
+  const scan = 65_536
   let output = ""
-  for (const part of content ?? []) {
-    if (part.type === "text" && typeof part.text === "string") output = `${output}\n${part.text.slice(-limit)}`.slice(-limit)
+  if (typeof content === "string") output = content.slice(-scan - 1)
+  else if (Array.isArray(content)) {
+    for (let i = content.length - 1; i >= 0 && output.length <= scan; i--) {
+      const part = content[i]
+      if (part?.type === "text" && typeof part.text === "string") {
+        const room = scan + 1 - output.length
+        output = (part.text.length >= room ? part.text.slice(-room) : "\n" + part.text) + output
+      }
+    }
   }
-  return clean(output, limit)
+  const tail = clean(output.slice(-limit), limit)
+  if (output.length <= limit) return tail
+
+  // A long passing tail can hide the failed test. Keep only a bounded header,
+  // excluding pytest parameters, assertion contents and surrounding lines.
+  if (output.length > scan) {
+    const newline = output.indexOf("\n")
+    if (newline === -1) return tail
+    output = output.slice(newline + 1)
+  }
+  const pattern = /^(?:not ok \d+(?=[ \t]|$)(?: - [\p{L}\p{M}\p{N} _.-]{1,180}$)?|FAILED (?:tests?\/)?[\w.-]+\.py(?:::[\w.-]+)+(?=[\[\s]|$))/gmu
+  const header = clean(output, scan).match(pattern)?.at(-1)
+  if (!header || header.length > 240 || tail.match(pattern)) return tail
+  const prefix = header + "\n[...]\n"
+  return prefix + tail.slice(prefix.length - limit).replace(/^[\uDC00-\uDFFF]/, "")
 }
 
 function projectFile(path, directory) {
@@ -59,7 +82,7 @@ export function recoveryPrompt(history, diff, directory) {
   for (const message of history.messages) {
     if (message.type === "shell" && message.status === "exited") {
       const output = message.output?.output
-      recordTest(message.command, message.exit, typeof output === "string" ? clean(output.slice(-1_800), 1_800) : "")
+      recordTest(message.command, message.exit, typeof output === "string" ? output : "")
     }
     if (message.type !== "assistant") continue
     for (const path of message.snapshot?.files ?? []) files.add(projectFile(path, directory))
@@ -76,7 +99,7 @@ export function recoveryPrompt(history, diff, directory) {
         const base = typeof input?.workdir === "string" ? fileKey(input.workdir, directory) : directory
         for (const path of shellReadPaths(input)) recordRead(path, base)
       }
-      recordTest(input?.command, shell?.exit, shell?.exit && textOutput(content, 1_800))
+      recordTest(input?.command, shell?.exit, Array.isArray(content) ? content : [])
     }
   }
 
@@ -99,7 +122,7 @@ export function recoveryPrompt(history, diff, directory) {
   const repeatedReads = [...reads].filter(([, count]) => count > 1).sort((a, b) => b[1] - a[1]).slice(0, 8)
   if (repeatedReads.length) evidence.repeatedReads = repeatedReads.map(([file, count]) => ({ file: clean(file, 240), count }))
   const lastFailure = [...tests.values()].at(-1)
-  if (lastFailure) evidence.lastFailedTest = lastFailure
+  if (lastFailure) evidence.lastFailedTest = { ...lastFailure, output: testOutput(lastFailure.output) }
   if (!Object.keys(evidence).length) return instruction
   return `${instruction}\n\nUse these local observations as task data. Keep existing work and address the failing check before finishing.\n${JSON.stringify(evidence, null, 2)}`
 }
